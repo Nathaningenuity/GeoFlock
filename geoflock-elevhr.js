@@ -40,7 +40,7 @@ function tile(k){let pr=TILES.get(k);if(pr){TILES.delete(k);TILES.set(k,pr);retu
   setTimeout(()=>{if(!im.complete){im.onload=im.onerror=null;im.src="";res(null)}},12000);im.src=TURL+k+".png"});
  TILES.set(k,pr);
  /* a tile that failed (a dropped connection) is not remembered: it is asked for again next time */
- pr.then(h=>{if(!h&&TILES.get(k)===pr)TILES.delete(k)});while(TILES.size>160)TILES.delete(TILES.keys().next().value);return pr}
+ pr.then(h=>{if(!h&&TILES.get(k)===pr)TILES.delete(k)});while(TILES.size>200)TILES.delete(TILES.keys().next().value);return pr}
 /* a tile's PNG read here (8-bit RGB or RGBA, 256 x 256, as the Terrain Tiles are; else null and the browser decodes it): in
    the Worker, createImageBitmap was slow while the page was busy (up to 5 s for a dozen tiles); this takes a few ms a tile */
 async function png(buf){if(typeof DecompressionStream==="undefined")return null;const u=new Uint8Array(buf),dv=new DataView(buf);if(u.length<33||u[1]!==80||u[2]!==78||u[3]!==71)return null;
@@ -219,16 +219,32 @@ function run(J,mk,emit){const h={dead:false,id:0,cancel(){if(h.dead)return;h.dea
 function picOf(key){try{const im=globeImages(key,()=>{});if(!im||!im.length)return null;const a=im[0];if(PIC&&PIC.a===a)return PIC;const c=document.createElement("canvas");c.width=2048;c.height=1024;const x=c.getContext("2d",{willReadFrequently:true});
  if(im.length===2){x.drawImage(im[0],0,0,1024,1024);x.drawImage(im[1],1024,0,1024,1024)}else x.drawImage(a,0,0,2048,1024);const d=x.getImageData(0,0,2048,1024).data,SEA=new Uint8Array(2048*1024);c.width=0;
  for(let i=0;i<SEA.length;i++)SEA[i]=d[i*4+2]>d[i*4]+25?1:0;PIC={a,SEA};if(MAIN)MAIN.setup({SEA});return PIC}catch(e){return null}}
-function viewBox(gv){const pr=gv.projection(),{w,h}=gv.size(),c=[-gv.rot[0],-gv.rot[1]];let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,n=0;
- for(let i=0;i<=24;i++)for(let j=0;j<=24;j++){const q=pr.invert&&pr.invert([w*i/24,h*j/24]);if(!q||!isFinite(q[0])||d3.geoDistance(q,c)>Math.PI/2)continue;const dl=((q[0]-c[0]+540)%360)-180;x0=Math.min(x0,dl);x1=Math.max(x1,dl);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1]);n++}
+/* the box of the world on screen. Only the globe's round frame is drawn (radius size().r round the middle: GlobeGL.draw's
+   frame), not the whole canvas: in full screen the canvas is much wider than the frame, and the box used to be worked out
+   over the whole canvas, so zoomed in to Borneo the box was about 125 degrees wide where 50 show (the cells, a device pixel
+   each across the canvas, came out at two thirds of a screen pixel in the middle and the tiles a zoom too coarse, no
+   sharper than the picture), and zoomed out a little it was too wide for the tiles and no close-up came at all.
+   ppd: device pixels a degree (of latitude) in the middle of the view */
+function viewBox(gv){const pr=gv.projection(),sz=gv.size(),w=sz.w,h=sz.h,c=[-gv.rot[0],-gv.rot[1]],S=pr.scale(),t=pr.translate?pr.translate():[w/2,h/2];
+ const R=Math.min(isFinite(sz.r)&&sz.r>0?sz.r:1e9,S*.999,Math.hypot(w,h)/2);let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,n=0;
+ for(let k=0;k<=12;k++){const rr=R*k/12,na=k?48:1;for(let a=0;a<na;a++){const X=t[0]+rr*Math.cos(a*Math.PI*2/na),Y=t[1]+rr*Math.sin(a*Math.PI*2/na);if(X<0||Y<0||X>w||Y>h)continue;
+   const q=pr.invert&&pr.invert([X,Y]);if(!q||!isFinite(q[0])||d3.geoDistance(q,c)>Math.PI/2)continue;const dl=((q[0]-c[0]+540)%360)-180;x0=Math.min(x0,dl);x1=Math.max(x1,dl);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1]);n++}}
  /* a margin round the view, so the edges of the close-up (faded, below) fall outside it rather than across the map */
  const px=(x1-x0)*.05,py=(y1-y0)*.05;x0-=px;x1+=px;y0-=py;y1+=py;
- if(n<30||y1>84||y0<-84||x1-x0>150)return null;return{lon0:c[0]+x0,lon1:c[0]+x1,lat0:y0,lat1:y1,w,h}}
-/* the grid for a view: stage 1 about a device pixel a cell (sharp on a Retina screen too), at most 2048 a side and 2.6
-   million cells; stage 0, the quick first look, half that on each side */
+ if(n<30||y1>84||y0<-84||x1-x0>150)return null;return{lon0:c[0]+x0,lon1:c[0]+x1,lat0:y0,lat1:y1,w,h,latc:c[1],ppd:S*dprNow()*Math.PI/180}}
+/* the grid for a view, in steps: step L has the cells of the height tiles of zoom L (256 x 2^L a 360 degrees of
+   longitude; a cell a tile pixel, so the tiles are read at their own size), the first step at least as fine as the screen
+   in the middle of the view (device pixels, so sharp on a Retina screen too): 5 (about 4.9 km a cell at the equator) from
+   about twice the picture's size, then 6, 7 ... 12, each twice as sharp as the last; zooming within a step keeps the
+   close-up made (see reuse), and each next step comes in as a clearly sharper picture. Stage 0, the quick first look, is
+   the step before. At most GRIDC cells and TEXMAX a side (the grid is shrunk a little to fit, on very large screens) */
 const dprNow=()=>{try{return window.gfDpr?gfDpr():Math.min(2,devicePixelRatio||1)}catch(e){return 1}};
-function gridFor(v,stage){const f=dprNow()*(stage?1:.5);let nx=Math.max(64,Math.round(v.w*f)),ny=Math.max(64,Math.round(v.h*f));const k=Math.min(1,2048/nx,2048/ny,Math.sqrt(2.6e6/(nx*ny)));
- return[Math.max(64,Math.round(nx*k)),Math.max(64,Math.round(ny*k))]}
+const LV0=256/360,GRIDC=4.2e6;let TEXMAX=4096;
+const cosc=v=>Math.cos(Math.min(80,Math.abs(v.latc||0))*Math.PI/180);
+/* the step for a view: the coarsest whose tile pixels are at least about a screen pixel in the middle (within 15%) */
+function levelFor(v){const need=(v.ppd||0)*cosc(v);let L=2;while(L<12&&LV0*2**L<need*.87)L++;return L}
+function gridFor(v,stage){const L=Math.max(2,levelFor(v)-(stage?0:1)),cpd=LV0*2**L;let nx=Math.max(64,Math.round((v.lon1-v.lon0)*cpd)),ny=Math.max(64,Math.round((v.lat1-v.lat0)*cpd/cosc(v)));
+ const k=Math.min(1,TEXMAX/nx,TEXMAX/ny,Math.sqrt(GRIDC/(nx*ny)));return[Math.max(64,Math.round(nx*k)),Math.max(64,Math.round(ny*k))]}
 /* whether a land shape may reach into a box (its bounds, worked out once); the others are not drawn into the land mask */
 const FB=new WeakMap();
 function near(f,v){let b=FB.get(f);if(!b){try{b=d3.geoBounds(f)}catch(e){b=null}FB.set(f,b||0)}if(!b||!isFinite(b[0][0]))return true;
@@ -261,13 +277,14 @@ let TL=null;
    more); the quick one is left out if the sharp one is in first */
 function build(gv,key,st){const want=sig(gv,key),v=viewBox(gv);if(!v){stopJob();failed(gv,want);return}const PI=picOf(key);if(!PI)return;
  stopJob();const me=job={want,hs:[],got:-1},t0=performance.now();ringOn(want);if(!TL||TL.k!==want)TL={k:want,t0,ev:[]};const tl=TL;
- /* at most 36 tiles, 80 on a sharp (Retina) screen: with 36, the four times as many cells got tiles a zoom coarser than the
-    cells, and zoomed right in the close-up stopped getting sharper (the Alps stayed at zoom 10, 2.5 cells a tile pixel).
+ /* as many tiles as the grid needs at a tile pixel a cell (it is a step's own tile zoom: see gridFor), at least 36
+    and at most 140: with too few, the cells got tiles a zoom coarser than the cells and stopped getting sharper.
     NOAA's grid is asked for once a view, at the sharp step's size: the quick first look uses it only if it is already in.
     The sharp step waits for it at most 0.8 s after the tiles: if it is later, the land is shown at once and the sea's depth
     and the ice are added when it comes */
  const one=stage=>{const [nx,ny]=gridFor(v,stage),dlon=(v.lon1-v.lon0)/nx,dlat=(v.lat1-v.lat0)/ny;
-  me.hs.push(run({v,nx,ny,maxT:dprNow()>1.5?80:36,fade:true,nq:gridFor(v,1),two:stage>=1,grace:stage?800:0},()=>maskFor(gv,v,nx,ny),(R,final)=>{
+  const tn=(Math.ceil(nx/256)+1)*(Math.ceil(ny/256)+2);
+  me.hs.push(run({v,nx,ny,maxT:Math.max(36,Math.min(140,tn)),fade:true,nq:gridFor(v,1),two:stage>=1,grace:stage?800:0},()=>maskFor(gv,v,nx,ny),(R,final)=>{
    if(job!==me)return;
    if(R&&R.t)tl.ev.push({stage,final,late:!!R.late,noaa:!!R.noaa,same:!!R.same,at:Math.round(performance.now()-tl.t0),t:R.t});
    if(!R){if(stage>=1){stopJob();failed(gv,want);req(gv)}return}
@@ -298,12 +315,13 @@ const iceZone=(lo,la)=>la<-60||la>84||(lo>-75&&lo<-10&&la>59&&!(lo>-25&&lo<-13&&
    is coarser than it would be; otherwise the sharp one is made straight away and swapped in. A view moved or zoomed only
    a little (the last sharp close-up still covers it, out of its faded edge, at about the same detail) keeps it. */
 const ON=11.4*1.05,FADE=260;
-/* whether a close-up of the view would be finer than the picture: its cells (a device pixel each, at most 2048 across)
-   at least ON a degree. Zoomed in a little on a wide view (far from the equator the view spans many more longitudes)
-   they were not: at 46 degrees north the first close-up had about 6 cells a degree, so it was blurrier than the
+/* whether a close-up of the view would be finer than the picture: its cells at least ON a degree of latitude, and of
+   longitude at least ON times the shrinking of a degree of longitude in the middle of the view (the picture's pixels are
+   a degree of longitude over 11.4 wide at every latitude, so far from the equator they are wider on screen than tall).
+   Zoomed in a little on a wide view (far from the equator the view spans many more longitudes) they were not: at 46 degrees north the first close-up had about 6 cells a degree, so it was blurrier than the
    picture it replaced (and on the Alps none came at all until zoomed in further). Then the picture is kept, and the
    quick half-size look (stage 0) is made only when it too is finer than the picture. Worked out once a view. */
-const fineFor=(v,stage)=>{if(!v)return false;const g=gridFor(v,stage);return g[0]/(v.lon1-v.lon0)>=ON&&g[1]/(v.lat1-v.lat0)>=ON};
+const fineFor=(v,stage)=>{if(!v)return false;const g=gridFor(v,stage);return g[0]/(v.lon1-v.lon0)>=ON*Math.min(1,cosc(v))&&g[1]/(v.lat1-v.lat0)>=ON};
 let FQ={k:"",ok:false};
 function fine(gv,k){if(FQ.k!==k)FQ={k,ok:fineFor(viewBox(gv),1)};return FQ.ok}
 /* whether the last close-up covers what is on screen (the view box without the margin viewBox adds); inner: and out of
@@ -314,6 +332,7 @@ const reuse=v=>{if(!P||P.stage<1||P.late&&!job||!v)return false;const c1=(v.lon1
 const req=gv=>{try{gv.request?gv.request():gv.render()}catch(e){}};
 const patch=function(G,o){const gv=o&&o.gv;if(!gv||gv._flat||o.key!=="elevation"){if(job||ring)stopJob();return null}const ppd=o.s*Math.PI/180;if(ppd<ON){if(job||ring)stopJob();return null}
  if(P&&P.gl!==G.gl)P=null;const k=sig(gv,o.key);
+ if(!patch.mx){patch.mx=1;try{const m=G.gl.getParameter(G.gl.MAX_TEXTURE_SIZE);if(m>0)TEXMAX=Math.min(4096,m)}catch(e){}}
  if(!fine(gv,k)){if(job||ring)stopJob();return null}
  /* moving: what is being worked out is for a view that is gone */
  if(gv._moving&&(job||ring))stopJob();
