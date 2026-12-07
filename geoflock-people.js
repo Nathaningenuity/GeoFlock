@@ -152,7 +152,11 @@ function combine(op){const t=T(),L=t.selList().map(i=>t.K().ink[i]).filter(s=>s&
  GROUPS.push({op,members:L,nm,col:op==="inter"?"#7a3fb0":"#c2491f"});selG=GROUPS.length-1;render()}
 /* ---------- making shapes from a country, a place, a growing circle ---------- */
 function addCircle(c,km,nm){const t=T();const o={t:"geo",c:t.GEO.col,p:[c.slice(),c.slice()],f:1,fo:.14,g:{m:"compass",A:c.slice(),B:t.dest(c,90,km/t.KM),tru:true},nm};t.rebuild(o);if(!o.p||o.p.length<3)return;t.keep(o);t.geoSelect(t.K().ink.length-1);after()}
-function addCountry(code){const t=T();let rings=[];try{projFeatures().filter(f=>f.geometry&&String(f.properties.c).toLowerCase()===code).forEach(f=>{const g=f.geometry,P=g.type==="Polygon"?[g.coordinates]:g.type==="MultiPolygon"?g.coordinates:[];P.forEach(pl=>rings.push(pl[0]))})}catch(e){}
+function addCountry(code){const t=T();
+ /* a country that is already a shape (and not moved or reshaped) is picked again, not made twice: a second click on it
+    (a double click, or a click meant to start a cut) used to leave an identical copy under it */
+ {const ink=t.K().ink,j=ink.findIndex(x=>x&&x.cc===code&&x._ccSig===sig(x)&&t.closedOf(x));if(j>=0){const prev=pickMode==="country"?t.selList().filter(i=>i!==j&&ink[i]&&ink[i].cc):[];t.geoSelect(j);prev.forEach(i=>t.geoSelect(i,true));selG=-1;after();return}}
+ let rings=[];try{projFeatures().filter(f=>f.geometry&&String(f.properties.c).toLowerCase()===code).forEach(f=>{const g=f.geometry,P=g.type==="Polygon"?[g.coordinates]:g.type==="MultiPolygon"?g.coordinates:[];P.forEach(pl=>rings.push(pl[0]))})}catch(e){}
  if(!rings.length)return;let big=rings[0],ba=0;rings.forEach(r=>{let a=0;try{a=d3.geoArea({type:"Polygon",coordinates:[r]});if(a>2*Math.PI)a=4*Math.PI-a}catch(e){}if(a>ba){ba=a;big=r}});
  const p=big.map(q=>[+q[0].toFixed(3),+q[1].toFixed(3)]);const o={t:"geo",c:t.GEO.col,p,f:1,fo:.14,g:t.polyFrom(p,1),nm:cname(code),cc:code,lk:1};/* a country's outline stays where the country is (the Dragger is the tool for moving countries) */t.keep(o);const s=t.K().ink[t.K().ink.length-1];
  if(s){s.rings=rings;s._ccSig=sig(s)}
@@ -173,7 +177,7 @@ function half(s){const r=res(s);if(!r||!r.m||!POP)return;const m=r.m,col=new Flo
 let box=null,pickMode=null,growT=1e9,placeQ="",placeKm=200,busy=false,lastSig="";
 const COLS=["#1f5fa8","#e07b2e","#2e8b57","#9c3fb5","#c9a227","#d1495b","#3a9aa8","#6d5d4b"];
 function pick(m){pickMode=m;const t=T();if(m){try{gfOneTool.claim("people")}catch(e){}if(t&&t.GEO.mode&&t.GEO.mode!=="select"){t.GEO.mode="select";try{t.capture(false)}catch(e){}t.geoPanel();return}}render();syncCursor()}
-function syncCursor(){const g=G();if(g){g.host.classList.toggle("gfpp-draw",!!(pickMode&&isOpen()));g.host.classList.toggle("gfpp-cutting",!!(pickMode&&pickMode!=="country"&&isOpen()))}}
+function syncCursor(){document.documentElement.classList.toggle("gfpp-cutmode",!!(pickMode==="split"&&isOpen()));const g=G();if(g){g.host.classList.toggle("gfpp-draw",!!(pickMode&&isOpen()));g.host.classList.toggle("gfpp-cutting",!!(pickMode&&pickMode!=="country"&&isOpen()))}}
 function selShape(){const t=T();if(!t)return null;const i=t.GEO.sel,s=t.K().ink[i];return s&&t.closedOf(s)?{s,i}:null}
 function detail(o){const s=o.s,r=res(s);if(!r)return'<p class="gfpp-hint">Counting…</p>';const km=kmOf(s),dens=km?r.tot/km:0,share=WORLD?r.tot/WORLD*100:0,like=likeCountry(r.tot);
  let h='<div class="gfpp-area" style="--c:'+esc(s.c)+'"><div class="gfpp-at"><i></i><b contenteditable="true" spellcheck="false" data-nm>'+esc(nameOf(s,o.i))+'</b></div>'+
@@ -255,7 +259,16 @@ window.gfPeopleExt=function(el){box=el;load().then(render).catch(()=>{});render(
 window.gfPeopleExt.pick=m=>{if(pickMode!==m){pickMode=m;syncCursor();render()}};
 try{gfOneTool.on("people",()=>{if(pickMode){pickMode=null;syncCursor();render()}})}catch(e){}
 /* keep the section in step with the picked shape and its edits */
-setInterval(()=>{if(!isOpen()){if(pickMode){pickMode=null;syncCursor()}return}const t=T(),S=selShape();const k=(S?S.i+"|"+sig(S.s)+"|"+(S.s.cuts||[]).length:"-")+"|"+t.selList().join(",")+"|"+shapes().length+"|"+(POP?1:0);if(k!==lastSig){if(lastSig&&S&&lastSig.split("|")[0]!==k.split("|")[0])selG=-1;lastSig=k;const a=document.activeElement;if(!(a&&box&&box.contains(a)&&(a.tagName==="INPUT"||a.isContentEditable)))render()}},400);
+/* saved drawings from before the fixes above can hold a stray copy: a People shape (a country, or a shape with cuts) that is
+   exactly the same as an earlier one, same outline, same cuts, same name and colour. It shows only as a second set of labels,
+   so it is removed. Anything that differs at all (moved, cut differently, renamed, recoloured) is the user's and stays */
+let dupN=-1;function dedupe(){const t=T();if(!t)return;const ink=t.K().ink;if(ink.length===dupN)return;dupN=ink.length;
+ const seen=new Map(),drop=[];ink.forEach((s,i)=>{if(!s||!(s.cc||(s.cuts&&s.cuts.length)))return;let k;try{k=JSON.stringify(s,(key,v)=>key&&key[0]==="_"?undefined:v)}catch(e){return}
+  if(seen.has(k))drop.push(i);else seen.set(k,i)});if(!drop.length)return;
+ const G0=t.GEO,map=i=>{const d=drop.indexOf(i);if(d>=0){i=seen.get(JSON.stringify(ink[i],(key,v)=>key&&key[0]==="_"?undefined:v))}return i-drop.filter(j=>j<i).length};
+ const sel=G0.sel>=0?map(G0.sel):-1,sels=[...new Set((G0.sels||[]).map(map))];for(let n=drop.length-1;n>=0;n--)ink.splice(drop[n],1);dupN=ink.length;
+ G0.sel=sel;G0.sels=sels;t.save();after()}
+setInterval(()=>{if(!isOpen()){if(pickMode){pickMode=null;syncCursor()}return}try{dedupe()}catch(e){}const t=T(),S=selShape();const k=(S?S.i+"|"+sig(S.s)+"|"+(S.s.cuts||[]).length:"-")+"|"+t.selList().join(",")+"|"+shapes().length+"|"+(POP?1:0);if(k!==lastSig){if(lastSig&&S&&lastSig.split("|")[0]!==k.split("|")[0])selG=-1;lastSig=k;const a=document.activeElement;if(!(a&&box&&box.contains(a)&&(a.tagName==="INPUT"||a.isContentEditable)))render()}},400);
 
 /* ---------- the map: Country and Grow clicks, and cutting lines ---------- */
 const inUI=e=>e.target.closest&&e.target.closest(".gfk-panel,.globe-btns,.gfk-tray,.gf-xs,.gfth,.ps-card,button,a,input,select,textarea");
@@ -289,6 +302,12 @@ function up(e){if(cut&&e.pointerId===cut.id){e.stopImmediatePropagation();e.prev
 if(!window._gfPpL2){window._gfPpL2=1;addEventListener("pointerdown",down,true);addEventListener("pointermove",move,true);addEventListener("pointerup",up,true);
  addEventListener("click",e=>{if(isOpen()&&Date.now()<eatUntil){e.stopImmediatePropagation();e.preventDefault()}},true);
  addEventListener("contextmenu",e=>{if(cut){e.preventDefault();cut=null}},true);
+ /* the shape's floating toolbar can sit over the shape (a big country fills the view). A loop drawn round a city that starts
+    and ends on it came back as a click on its Duplicate button, leaving a copy of the shape with the cuts so far. A press that
+    moved is a drag, not a click, so its buttons ignore it */
+ let fbP=null;addEventListener("pointerdown",e=>{fbP=e.target.closest&&e.target.closest("#gfkFbar")?{x:e.clientX,y:e.clientY,d:0}:null},true);
+ addEventListener("pointermove",e=>{if(fbP)fbP.d=Math.max(fbP.d,Math.hypot(e.clientX-fbP.x,e.clientY-fbP.y))},true);
+ addEventListener("click",e=>{if(fbP&&fbP.d>6&&e.target.closest&&e.target.closest("#gfkFbar")){e.stopImmediatePropagation();e.preventDefault()}fbP=null},true);
  addEventListener("keydown",e=>{if(!isOpen()||e.key!=="Escape")return;if(e.target.closest&&e.target.closest("input,textarea,[contenteditable]"))return;if(cut){cut=null;e.stopImmediatePropagation();return}if(pickMode){pick(null);e.stopImmediatePropagation()}},true)}
 /* a country can't be clicked on while the map takes it as a country card */
 (function hook(){if(typeof openFlagZoom!=="function"){setTimeout(hook,900);return}if(openFlagZoom._pp)return;const _f=openFlagZoom;openFlagZoom=function(){if(Date.now()<eatUntil)return;return _f.apply(this,arguments)};openFlagZoom._pp=1})();
@@ -302,15 +321,21 @@ function loop(){cancelAnimationFrame(raf);if(!isOpen()){if(ov){ov.remove();ov=nu
  ov.style.left=(r.left-hr.left)+"px";ov.style.top=(r.top-hr.top)+"px";const x=ov.getContext("2d");x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,r.width,r.height);const pr=g.projection();
  const vis=ll=>{if(g._flat)return true;const ro=pr.rotate();return d3.geoDistance(ll,[-ro[0],-ro[1]])<Math.PI/2};
  const seg=(q1,q2)=>{x.setLineDash([8,6]);x.strokeStyle="#fff";x.lineWidth=5;x.beginPath();x.moveTo(q1[0],q1[1]);x.lineTo(q2[0],q2[1]);x.stroke();x.strokeStyle="#1d2433";x.lineWidth=2.3;x.stroke();x.setLineDash([])};
- const placed=[];const lab=(ll,t,col)=>{if(!ll||!vis(ll))return;const q0=pr(ll);if(!q0)return;x.font="800 12.5px system-ui,sans-serif";const w=x.measureText(t).width+14;
- /* labels never sit on each other: one that would is moved down (or up) until it is clear */
- const q=[q0[0],q0[1]];const hit=()=>placed.some(b=>Math.abs(b[0]-q[0])<(b[2]+w)/2+4&&Math.abs(b[1]-q[1])<26);for(let k=1;k<12&&hit();k++)q[1]=q0[1]+(k%2?1:-1)*Math.ceil(k/2)*26;placed.push([q[0],q[1],w]);x.fillStyle=col;x.strokeStyle="#fff";x.lineWidth=2;x.beginPath();x.roundRect?x.roundRect(q[0]-w/2,q[1]-11,w,22,11):x.rect(q[0]-w/2,q[1]-11,w,22);x.fill();x.stroke();x.fillStyle="#fff";x.textAlign="center";x.textBaseline="middle";x.fillText(t,q[0],q[1]+.5)};
- shapes().forEach(o=>{const cuts=o.s.cuts||[];if(!cuts.length){if(o.s.mg){const R=res(o.s);if(R&&R.c)lab(R.c,(R.km?Math.round(R.km).toLocaleString()+" km² · ":"")+fmtS(R.tot)+" people",o.s.c||"#c2491f")}return}cuts.forEach(c0=>{const cp=cutPrep(c0),c=cp&&cp.loop?c0.concat([c0[0]]):c0;for(let i=0;i<c.length-1;i++){if(!vis(c[i])||!vis(c[i+1]))continue;const a=pr(c[i]),b=pr(c[i+1]);if(a&&b)seg(a,b)}});const R=res(o.s);if(R&&R.parts.length>1)R.parts.forEach((p,k)=>lab(p.lc||p.c,fmtS(p.v)+" · "+Math.round(p.v/R.tot*100)+"% · "+Math.round((p.af||0)*100)+"% of area",COLS[k%COLS.length]))});
+ /* labels are gathered first, then placed: the picked shape's labels (the parts listed in the panel) take their places first
+    and are drawn on top at full strength; another shape's labels give way and are dimmed, so two shapes over the same place
+    never read as one shape's labels drawn twice */
+ const LQ=[];const lab=(ll,t,col,dim)=>{if(!ll||!vis(ll))return;const q0=pr(ll);if(q0)LQ.push({q0,t,col,dim:!!dim})};
+ const S0=selShape(),focus=selG>=0&&GROUPS[selG]?"g"+selG:S0?S0.s:null;
+ shapes().forEach(o=>{const dim=!!focus&&focus!==o.s;const cuts=o.s.cuts||[];if(!cuts.length){if(o.s.mg){const R=res(o.s);if(R&&R.c)lab(R.c,(R.km?Math.round(R.km).toLocaleString()+" km² · ":"")+fmtS(R.tot)+" people",o.s.c||"#c2491f",dim)}return}x.globalAlpha=dim?.4:1;cuts.forEach(c0=>{const cp=cutPrep(c0),c=cp&&cp.loop?c0.concat([c0[0]]):c0;for(let i=0;i<c.length-1;i++){if(!vis(c[i])||!vis(c[i+1]))continue;const a=pr(c[i]),b=pr(c[i+1]);if(a&&b)seg(a,b)}});x.globalAlpha=1;const R=res(o.s);if(R&&R.parts.length>1)R.parts.forEach((p,k)=>lab(p.lc||p.c,fmtS(p.v)+" · "+Math.round(p.v/R.tot*100)+"% · "+Math.round((p.af||0)*100)+"% of area",COLS[k%COLS.length],dim))});
  /* combinations: a union is outlined round every member; an overlap is shaded where all of them meet */
  GROUPS.forEach((g,j)=>{if(!alive(g))return;const path=s=>{x.beginPath();ringsOf(s).forEach(R=>{let pen=false,last=null;R.forEach(ll=>{const q=vis(ll)&&pr(ll);if(!q||!isFinite(q[0])){pen=false;return}if(pen&&last&&Math.abs(q[0]-last[0])>r.width/2)pen=false;pen?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]);pen=true;last=q})})};
   x.save();if(g.op==="inter"){g.members.forEach(s=>{path(s);x.clip("evenodd")});x.fillStyle=g.col;x.globalAlpha=j===selG?.42:.28;x.fillRect(0,0,r.width,r.height)}
   else{x.globalAlpha=j===selG?.95:.6;x.setLineDash([6,4]);x.lineWidth=j===selG?3:2;x.strokeStyle=g.col;g.members.forEach(s=>{path(s);x.stroke()})}
-  x.restore();const R=gres(g);if(R&&R.c)lab(R.c,(g.op==="inter"?"⊗ ":"⊕ ")+fmtS(R.tot),g.col)});
+  x.restore();const R=gres(g);if(R&&R.c)lab(R.c,(g.op==="inter"?"⊗ ":"⊕ ")+fmtS(R.tot),g.col,!!focus&&focus!=="g"+j)});
+ /* labels never sit on each other: one that would is moved down (or up) until it is clear (the picked shape's first) */
+ {const placed=[];x.font="800 12.5px system-ui,sans-serif";LQ.forEach(L=>L.w=x.measureText(L.t).width+14);
+  LQ.filter(L=>!L.dim).concat(LQ.filter(L=>L.dim)).forEach(L=>{const q0=L.q0,w=L.w,q=[q0[0],q0[1]];const hit=()=>placed.some(b=>Math.abs(b[0]-q[0])<(b[2]+w)/2+4&&Math.abs(b[1]-q[1])<26);for(let k=1;k<12&&hit();k++)q[1]=q0[1]+(k%2?1:-1)*Math.ceil(k/2)*26;placed.push([q[0],q[1],w]);L.q=q});
+  LQ.filter(L=>L.dim).concat(LQ.filter(L=>!L.dim)).forEach(L=>{const q=L.q,w=L.w;x.globalAlpha=L.dim?.45:1;x.fillStyle=L.col;x.strokeStyle="#fff";x.lineWidth=2;x.beginPath();x.roundRect?x.roundRect(q[0]-w/2,q[1]-11,w,22,11):x.rect(q[0]-w/2,q[1]-11,w,22);x.fill();x.stroke();x.fillStyle="#fff";x.textAlign="center";x.textBaseline="middle";x.fillText(L.t,q[0],q[1]+.5)});x.globalAlpha=1}
  if(cut){if(cutMode==="free"){const P=cut.pts.concat([cut.b]);x.setLineDash([8,6]);x.lineJoin=x.lineCap="round";x.beginPath();P.forEach((q,i)=>i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]));x.strokeStyle="#fff";x.lineWidth=5;x.stroke();x.strokeStyle="#1d2433";x.lineWidth=2.3;x.stroke();x.setLineDash([])}else seg(cut.a,cut.b)}}
 
 /* ---------- ways in: the Toolkit slot, a button on the Population map; the Population map opens it (picking, not drawing) ---------- */
@@ -333,6 +358,7 @@ const inTour=()=>{try{if(typeof ps!=="undefined"&&ps){window._gfTourSeen=Date.no
 const css=document.createElement("style");css.textContent=`
 .gfpp-ov{ position:absolute; left:0; top:0; pointer-events:none; z-index:30; }
 .globe-host.gfpp-draw canvas{ cursor:crosshair !important; }
+html.gfpp-cutmode #gfkFbar{ display:none !important; }
 .gfpp-ico{ width:34px; height:34px; border-radius:50%; border:0; background:#fff; color:#b3401f; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.18); }
 .gfpp-ico.on{ background:#c2491f; color:#fff; }
 .gfk-pplx{ margin:6px 0 4px; padding-top:6px; border-top:1px solid rgba(0,0,0,.08); font:13px/1.4 system-ui,sans-serif; }
