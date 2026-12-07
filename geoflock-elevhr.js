@@ -69,15 +69,23 @@ function spans(v,dlon,maxT){let z=tileZoom(dlon),A;for(;;){A=tileSpan(v,z);if(co
    failed for a minute, so a close-up made again does not ask again. Given up after 10 s. */
 const NOAA="https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_global_mosaic/ImageServer/exportImage",NQ=new Map();
 async function noaaPart(lo0,lo1,la0,la1,w,h){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
- try{const r=await fetch(NOAA+"?bbox="+[lo0,la0,lo1,la1].map(x=>x.toFixed(5)).join(",")+"&bboxSR=4326&imageSR=4326&size="+w+","+h+"&format=bsq&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image",{signal:ac.signal});
+ try{const r=await fetch(NOAA+"?bbox="+[lo0,la0,lo1,la1].map(x=>x.toFixed(8)).join(",")+"&bboxSR=4326&imageSR=4326&size="+w+","+h+"&format=bsq&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image",{signal:ac.signal});
   if(!r.ok)return null;const b=await r.arrayBuffer();if(b.byteLength<w*h*4)return null;const f=new Float32Array(b.slice(0,w*h*4)),m=b.byteLength>=w*h*4+Math.ceil(w*h/8)?new Uint8Array(b,w*h*4):null;
   /* after the heights, one bit a pixel (most significant first): 0 where there is no data */
   if(m)for(let i=0;i<w*h;i++)if(!(m[i>>3]&(128>>(i&7))))f[i]=NaN;return f}catch(e){return null}finally{clearTimeout(t)}}
-async function noaa0(lon0,lon1,la0,la1,w,h){let s=((lon0+180)%360+360)%360-180;const e=s+(lon1-lon0);
- if(e<=180){const f=await noaaPart(s,e,la0,la1,w,h);return f&&{f,w,h,lon0:s,dl:(e-s)/w,la1,dla:(la1-la0)/h}}
- const wa=Math.max(2,Math.round(w*(180-s)/(e-s))),wb=Math.max(2,w-wa),[A,B]=await Promise.all([noaaPart(s,180,la0,la1,wa,h),noaaPart(-180,e-360,la0,la1,wb,h)]);if(!A||!B)return null;
- const W=wa+wb,f=new Float32Array(W*h);for(let j=0;j<h;j++){f.set(A.subarray(j*wa,(j+1)*wa),j*W);f.set(B.subarray(j*wb,(j+1)*wb),j*W+wa)}
- return{f,w:W,h,lon0:s,dl:(e-s)/W,la1,dla:(la1-la0)/h}}
+/* NOAA's server keeps its pixels square: asked for a box whose shape is not that of the grid, it widens the box (about its
+   middle) until it is, and the grid it sends covers more than was asked. It was read as if it covered the box asked for, so
+   the sea's depth (the shelf's pale blue, the Red Sea's deep blue) and the lagoons it makes into sea came out stretched
+   about the middle of the view, off the coast lines by up to 40 screen pixels at its edges. So the box asked for is made
+   the grid's shape first: square cells of the coarser of the two sizes, the box widened a little to a whole number of them
+   (and, across the date line, the two halves meet on a cell's edge at 180 degrees) */
+async function noaa0(lon0,lon1,la0,la1,w,h){const d=Math.max((lon1-lon0)/w,(la1-la0)/h),W=Math.max(2,Math.ceil((lon1-lon0)/d-1e-6)),H=Math.max(2,Math.ceil((la1-la0)/d-1e-6));
+ const n1=Math.min(90,(la0+la1)/2+H*d/2),n0=n1-H*d;let s=((lon0+(lon1-lon0)/2-W*d/2+180)%360+360)%360-180;
+ if(s+W*d<=180){const f=await noaaPart(s,s+W*d,n0,n1,W,H);return f&&{f,w:W,h:H,lon0:s,dl:d,la1:n1,dla:d}}
+ const wa=Math.max(1,Math.ceil((180-s)/d-1e-6)),wb=Math.max(1,W+1-wa),W2=wa+wb;s=180-wa*d;
+ const [A,B]=await Promise.all([noaaPart(s,180,n0,n1,wa,H),noaaPart(-180,-180+wb*d,n0,n1,wb,H)]);if(!A||!B)return null;
+ const f=new Float32Array(W2*H);for(let j=0;j<H;j++){f.set(A.subarray(j*wa,(j+1)*wa),j*W2);f.set(B.subarray(j*wb,(j+1)*wb),j*W2+wa)}
+ return{f,w:W2,h:H,lon0:s,dl:d,la1:n1,dla:d}}
 function noaa(v,w,h){const k=[v.lon0,v.lon1,v.lat0,v.lat1].map(x=>x.toFixed(4)).join(",")+"|"+w+"x"+h;let e=NQ.get(k);
  if(e&&e.st==="fail"&&now()-e.at>60000){NQ.delete(k);e=null}
  if(!e){e={st:"wait",at:now()};e.p=noaa0(v.lon0,v.lon1,v.lat0,v.lat1,w,h).then(N=>{e.st=N?"ok":"fail";e.at=now();return N});NQ.set(k,e);
