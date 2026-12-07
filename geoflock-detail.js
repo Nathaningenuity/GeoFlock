@@ -190,17 +190,43 @@ function compute(g,sz){const P=g.projection(),inv=q=>{try{const ll=P.invert(q);i
 const on=g=>{if(!view(g))return null;const s=state(g);return s.on&&s.all?s:null};
 
 /* ---------- drawing ---------- */
+/* the globe's projection (orthographic, turned and tilted) is linear in a point's direction in space: screen = M·v + t. M and t
+   are read off the projection itself at six points and checked at a few more; then each point costs a few multiplications
+   instead of the projection's trigonometry (the same place to a millionth of a pixel). Any projection that is not of this
+   kind fails the check and is used as it is. */
+function linFit(P){try{const f=(lo,la)=>P([lo,la]),A=[f(0,0),f(180,0),f(90,0),f(-90,0),f(0,90),f(0,-90)];if(A.some(q=>!q||!isFinite(q[0])||!isFinite(q[1])))return null;
+  const M=[0,1].map(k=>[(A[0][k]-A[1][k])/2,(A[2][k]-A[3][k])/2,(A[4][k]-A[5][k])/2]),t=[0,1].map(k=>(A[0][k]+A[1][k])/2);
+  for(const[lo,la]of[[37.3,21.7],[-121.9,-48.2],[163.4,71.1],[-12.6,-3.3],[88.8,-80.5]]){const a=lo*Math.PI/180,b=la*Math.PI/180,cb=Math.cos(b),v=[cb*Math.cos(a),cb*Math.sin(a),Math.sin(b)],q=f(lo,la);if(!q)return null;
+   for(const k of[0,1]){const e=M[k][0]*v[0]+M[k][1]*v[1]+M[k][2]*v[2]+t[k];if(!(Math.abs(e-q[k])<1e-6*Math.max(1,Math.abs(q[k]))))return null}}
+  return{m:M[0].concat(M[1]),t}}catch(e){return null}}
+const UV=new WeakMap();/* each ring's points as directions in space, worked out once */
+function uvOf(r){let u=UV.get(r);if(u)return u;const n=r.length/3;u=new Float64Array(n*3);for(let k=0,i=0;k<n;k++,i+=3){const a=r[i]*Math.PI/180,b=r[i+1]*Math.PI/180,cb=Math.cos(b);u[3*k]=cb*Math.cos(a);u[3*k+1]=cb*Math.sin(a);u[3*k+2]=Math.sin(b)}UV.set(r,u);return u}
 function projector(g){const P=g.projection();if(g._flat)return(lo,la)=>P([lo,la]);const c=[-g.rot[0]*Math.PI/180,-g.rot[1]*Math.PI/180],cx=Math.cos(c[1])*Math.cos(c[0]),cy=Math.cos(c[1])*Math.sin(c[0]),cz=Math.sin(c[1]);
+ const L=linFit(P);if(L){const m=L.m,t0=L.t[0],t1=L.t[1];const f=(lo,la)=>{const a=lo*Math.PI/180,b=la*Math.PI/180,cb=Math.cos(b),vx=cb*Math.cos(a),vy=cb*Math.sin(a),vz=Math.sin(b);if(vx*cx+vy*cy+vz*cz<.02)return null;return[m[0]*vx+m[1]*vy+m[2]*vz+t0,m[3]*vx+m[4]*vy+m[5]*vz+t1]};f.lin={m,t0,t1,cx,cy,cz};return f}
  return(lo,la)=>{const a=lo*Math.PI/180,b=la*Math.PI/180,cb=Math.cos(b);if(cb*Math.cos(a)*cx+cb*Math.sin(a)*cy+Math.sin(b)*cz<.02)return null;return P([lo,la])}}
 let JUMP=Infinity;/* interrupted projections: a jump across a gap is not drawn */
-function ringPath(ctx,pj,r,closeIt){let first=true,px=0,py=0;for(let i=0;i<r.length;i+=3){const q=pj(r[i],r[i+1]);if(!q)return false;if(first||Math.abs(q[0]-px)+Math.abs(q[1]-py)>JUMP){ctx.moveTo(q[0],q[1]);first=false}else ctx.lineTo(q[0],q[1]);px=q[0];py=q[1]}if(closeIt)ctx.closePath();return true}
+/* each ring is projected once a frame: the same lakes, sea and rivers are drawn in several passes (fill, edge, the cut-outs
+   for rivers, once per river look), and projecting every point again in each pass was most of the work of a frame close up.
+   Only while the detail layer is being drawn (PJ is that frame's projector), so nothing outlives the frame. */
+let PJ=null;const PJC=new WeakMap();
+function projOf(pj,r){if(!PJ||pj!==PJ)return null;let e=PJC.get(r);if(e&&e.pj===pj)return e;const n=r.length/3;
+ if(!e||e.a.length!==n*2){e={pj,a:new Float64Array(n*2),ok:new Uint8Array(n)};PJC.set(r,e)}else e.pj=pj;const a=e.a,ok=e.ok,Lf=pj.lin;
+ if(Lf){const u=uvOf(r),m=Lf.m,t0=Lf.t0,t1=Lf.t1,cx=Lf.cx,cy=Lf.cy,cz=Lf.cz;for(let k=0;k<n;k++){const vx=u[3*k],vy=u[3*k+1],vz=u[3*k+2];if(vx*cx+vy*cy+vz*cz<.02){ok[k]=0;continue}a[2*k]=m[0]*vx+m[1]*vy+m[2]*vz+t0;a[2*k+1]=m[3]*vx+m[4]*vy+m[5]*vz+t1;ok[k]=1}return e}
+ for(let k=0,i=0;k<n;k++,i+=3){const q=pj(r[i],r[i+1]);if(q){a[2*k]=q[0];a[2*k+1]=q[1];ok[k]=1}else ok[k]=0}return e}
+function ringPath(ctx,pj,r,closeIt){const E=projOf(pj,r);if(E){const a=E.a,ok=E.ok,n=r.length/3;let first=true,px=0,py=0;
+  for(let k=0;k<n;k++){if(!ok[k])return false;const x=a[2*k],y=a[2*k+1];if(first||Math.abs(x-px)+Math.abs(y-py)>JUMP){ctx.moveTo(x,y);first=false}else ctx.lineTo(x,y);px=x;py=y}if(closeIt)ctx.closePath();return true}
+ let first=true,px=0,py=0;for(let i=0;i<r.length;i+=3){const q=pj(r[i],r[i+1]);if(!q)return false;if(first||Math.abs(q[0]-px)+Math.abs(q[1]-py)>JUMP){ctx.moveTo(q[0],q[1]);first=false}else ctx.lineTo(q[0],q[1]);px=q[0];py=q[1]}if(closeIt)ctx.closePath();return true}
 /* a step running exactly along a map-tile edge (a meridian or parallel of the tile grid) is a seam between two tiles' water, not a
    coast, even where the tile left it unmarked (it drew a straight line across the Gulf of Venezuela) */
 const GRIDN=Math.pow(2,14),gx=x=>(x+180)/360*GRIDN,gy=y=>{const l=y*Math.PI/180;return(1-Math.log(Math.tan(l)+1/Math.cos(l))/Math.PI)/2*GRIDN};
 /* both ends within ~300 m of the same grid line (the neighbouring tile's cut can sit a hair off it) and the step running along it */
 const seam=(r,i,j)=>{const a=gx(r[i]),b=gx(r[j]);if(Math.abs(a-b)<.3&&Math.abs(a-Math.round(a))<.2&&Math.round(a)===Math.round(b)&&Math.abs(r[i+1]-r[j+1])>.05)return true;
  const c=gy(r[i+1]),d=gy(r[j+1]);return Math.abs(c-d)<.3&&Math.abs(c-Math.round(c))<.2&&Math.round(c)===Math.round(d)&&Math.abs(r[i]-r[j])>.05};
-function edgePath(ctx,pj,r,closed){let pen=false;const n=r.length/3;for(let k=0;k<(closed?n:n-1);k++){const i=k*3,j=((k+1)%n)*3;if((r[i+2]&r[j+2])||seam(r,i,j)){pen=false;continue}const a=pj(r[i],r[i+1]),b=pj(r[j],r[j+1]);if(!a||!b){pen=false;continue}if(!pen){ctx.moveTo(a[0],a[1]);pen=true}ctx.lineTo(b[0],b[1])}}
+/* which steps of a ring are seams, worked out once per ring (it is the same every frame) */
+const SEAMC=new WeakMap();
+function seams(r){let f=SEAMC.get(r);if(f)return f;const n=r.length/3;f=new Uint8Array(n);for(let k=0;k<n;k++){const i=k*3,j=((k+1)%n)*3;f[k]=(r[i+2]&r[j+2])||seam(r,i,j)?1:0}SEAMC.set(r,f);return f}
+function edgePath(ctx,pj,r,closed){let pen=false;const n=r.length/3;const E=projOf(pj,r);if(E){const a=E.a,ok=E.ok,sf=seams(r);
+  for(let k=0;k<(closed?n:n-1);k++){const k2=(k+1)%n;if(sf[k]){pen=false;continue}if(!ok[k]||!ok[k2]){pen=false;continue}if(!pen){ctx.moveTo(a[2*k],a[2*k+1]);pen=true}ctx.lineTo(a[2*k2],a[2*k2+1])}return}for(let k=0;k<(closed?n:n-1);k++){const i=k*3,j=((k+1)%n)*3;if((r[i+2]&r[j+2])||seam(r,i,j)){pen=false;continue}const a=pj(r[i],r[i+1]),b=pj(r[j],r[j+1]);if(!a||!b){pen=false;continue}if(!pen){ctx.moveTo(a[0],a[1]);pen=true}ctx.lineTo(b[0],b[1])}}
 function boxClip(ctx,pj,t){ctx.beginPath();if(!boxPath(ctx,pj,t))return false;ctx.clip();return true}
 function boxPath(ctx,pj,t){const n=Math.pow(2,t.z),L=[];const ll=(x,y)=>{const m=Math.PI*(1-2*y/n);return[x/n*360-180,Math.atan(Math.sinh(m))*180/Math.PI]};const S=8;
  for(let i=0;i<=S;i++)L.push(ll(t.x+i/S,t.y));for(let i=0;i<=S;i++)L.push(ll(t.x+1,t.y+i/S));for(let i=0;i<=S;i++)L.push(ll(t.x+1-i/S,t.y+1));for(let i=0;i<=S;i++)L.push(ll(t.x,t.y+1-i/S));
@@ -256,12 +282,15 @@ function shares(K,set){let n=0;for(const r of K.rings)for(let i=0;i<r.length;i+=
    lake's shore within about 400 m of the sea's edge in the same tile (measured to the coast's lines, not only its points). A
    closed lake behind the dunes, further off, stays a lake (it used to be anything within 2 km) */
 const NEAR=.004;
+/* a grid cell as one number (cells are about 400 m: fewer than 100,000 across the world either way), not a text key: the
+   test is run for every point of every lake, and building the text keys took most of its time */
+const CK=(x,y)=>(x+100000)*300000+(y+100000);
 function coastGrid(d){const G=new Map();const add=r=>{const n=r.length/3;for(let k=0;k<n;k++){const i=k*3,j=((k+1)%n)*3;if(r[i+2]&&r[j+2])continue;const x1=r[i],y1=r[i+1],x2=r[j],y2=r[j+1];
   /* the segment goes into every cell along it */const st=Math.max(1,Math.ceil(Math.hypot(x2-x1,y2-y1)/(NEAR*.5)));if(st>4000)continue;let last=null;
-  for(let q=0;q<=st;q++){const x=x1+(x2-x1)*q/st,y=y1+(y2-y1)*q/st,key=Math.floor(x/NEAR)+","+Math.floor(y/NEAR);if(key===last)continue;last=key;let a=G.get(key);if(!a)G.set(key,a=[]);a.push(x1,y1,x2,y2)}}};
+  for(let q=0;q<=st;q++){const x=x1+(x2-x1)*q/st,y=y1+(y2-y1)*q/st,key=CK(Math.floor(x/NEAR),Math.floor(y/NEAR));if(key===last)continue;last=key;let a=G.get(key);if(!a)G.set(key,a=[]);a.push(x1,y1,x2,y2)}}};
  d.ocean.forEach(o=>{if(isLakeSea(o))return;o.rings.forEach(add)});G.add=add;return G}
 function nearCoast(K,G,tol){tol=tol||NEAR;const w=Math.ceil(tol/NEAR);if(!G.size)return false;for(const r of K.rings)for(let i=0;i<r.length;i+=3){if(r[i+2])continue;const x=r[i],y=r[i+1],c=Math.cos(y*Math.PI/180),cx=Math.floor(x/NEAR),cy=Math.floor(y/NEAR);
-  for(let a=-w;a<=w;a++)for(let b=-w;b<=w;b++){const P=G.get((cx+a)+","+(cy+b));if(!P)continue;for(let j=0;j<P.length;j+=4){const vx=(P[j+2]-P[j])*c,vy=P[j+3]-P[j+1],px=(x-P[j])*c,py=y-P[j+1],L2=vx*vx+vy*vy;let u=L2?(px*vx+py*vy)/L2:0;u=Math.max(0,Math.min(1,u));const dx=px-u*vx,dy=py-u*vy;if(dx*dx+dy*dy<tol*tol)return true}}}return false}
+  for(let a=-w;a<=w;a++)for(let b=-w;b<=w;b++){const P=G.get(CK(cx+a,cy+b));if(!P)continue;for(let j=0;j<P.length;j+=4){const vx=(P[j+2]-P[j])*c,vy=P[j+3]-P[j+1],px=(x-P[j])*c,py=y-P[j+1],L2=vx*vx+vy*vy;let u=L2?(px*vx+py*vy)/L2:0;u=Math.max(0,Math.min(1,u));const dx=px-u*vx,dy=py-u*vy;if(dx*dx+dy*dy<tol*tol)return true}}}return false}
 function seaLinks(d,z){if(d._seaDone)return;d._seaDone=1;z=z||12;/* how near counts as touching: about 400 m, more in coarse tiles (their coast is simplified) */const tol=Math.max(NEAR,720/Math.pow(2,z)/256);try{const S=new Set();d.ocean.forEach(o=>{if(!isLakeSea(o))vkeys(o.rings,S)});const CG=coastGrid(d);
  /* the Caspian is drawn as sea by the picture: water joined to it (Garabogazköl) is sea-coloured too */
  d.lakes.concat(bigLakes(d)).forEach(K=>{if(!isCaspian(K))return;vkeys(K.rings,S);K.rings.forEach(CG.add)});
@@ -278,7 +307,7 @@ function colSig(I){let a="";try{const st=gfMS().style;a=st+"|"+JSON.stringify((w
 /* the picture is read once per frame, as a whole, the first time a colour is needed: hundreds of small reads each stalled the
    drawing (a zoom ran at a few frames a second) */
 let FRAME=0,SNAP=null;
-function snap(ctx){const c=ctx.canvas;if(!SNAP||SNAP.f!==FRAME||SNAP.c!==c){let d=null;try{d=ctx.getImageData(0,0,c.width,c.height).data}catch(e){}SNAP={f:FRAME,c,d,w:c.width,h:c.height}}return SNAP}
+function snap(ctx){ctx=READ||ctx;const c=ctx.canvas;if(!SNAP||SNAP.f!==FRAME||SNAP.c!==c){let d=null;try{d=ctx.getImageData(0,0,c.width,c.height).data}catch(e){}SNAP={f:FRAME,c,d,w:c.width,h:c.height}}return SNAP}
 function pixReader(ctx){const T=ctx.getTransform(),cw=ctx.canvas.width,chh=ctx.canvas.height;let S=null;return(x,y)=>{const X=Math.round(T.a*x+T.c*y+T.e),Y=Math.round(T.b*x+T.d*y+T.f);if(X<1||Y<1||X>=cw-1||Y>=chh-1)return null;
   if(!S)S=snap(ctx);if(!S.d)return null;const d=S.d;let r=0,g=0,b=0;for(let j=-1;j<=1;j++){let o=((Y+j)*S.w+X-1)*4;for(let i=0;i<3;i++,o+=4){r+=d[o];g+=d[o+1];b+=d[o+2]}}return[r/9,g/9,b/9]}}
 function chunkCol(px,pj,r,a,b,W){const R=[],G=[],B=[];const step=Math.max(1,Math.floor((b-a)/4));let seen=0;
@@ -290,13 +319,44 @@ function edgeSpan(ctx,pj,r,a,b){let pen=false;const n=r.length/3;for(let k=a;k<b
 /* while the map moves, no new colours are read (the last ones and the view's sea colour stand in); once it is still they are
    read a few milliseconds' worth per frame, and the map is drawn again until all are in */
 let STILL=true,PEND=false,PT=0,T0=0;
-function draw(g,ctx,I){const s=on(g);if(!s)return;FRAME++;STILL=!(g._moving||performance.now()-(g._viewT||0)<300);PEND=false;T0=performance.now();try{draw1(g,ctx,I,s)}finally{if(PEND){clearTimeout(PT);PT=setTimeout(redraw,STILL?0:200)}}}
+/* The detail layer is drawn into a canvas of its own and laid on the map, and kept: a redraw that changes nothing under it
+   (hovering a country or a lake, a name changing, the busy ring) lays the kept layer on again instead of drawing thousands of
+   lakes, rivers and coasts afresh. It is kept only for exactly the same view, tiles, colours and layers, and only once it is
+   complete (nothing left to read). On the 3D globe's pictures only (the flat map reads the map's own pixels as it draws). */
+let READ=null;const LC=new WeakMap();
+const ST2D=["fillStyle","strokeStyle","lineWidth","lineJoin","lineCap","miterLimit","lineDashOffset","globalAlpha","globalCompositeOperation","font","textAlign","textBaseline","direction","imageSmoothingEnabled","shadowBlur","shadowColor","shadowOffsetX","shadowOffsetY","filter"];
+function getSt(c){const o={};ST2D.forEach(k=>{try{o[k]=c[k]}catch(e){}});try{o.dash=c.getLineDash()}catch(e){}return o}
+function putSt(c,o){ST2D.forEach(k=>{try{if(k in o&&c[k]!==o[k])c[k]=o[k]}catch(e){}});try{if(o.dash)c.setLineDash(o.dash)}catch(e){}}
+function lkey(g,ctx,I){try{if(g._flat||!g.gl||g._gfProj||!I.drewRaster||typeof Path2D==="undefined")return null;const T=ctx.getTransform(),cv=ctx.canvas;
+  return[g._dstk,g.rot.join(","),g.zoom,g.roll?g.roll():0,cv.width,cv.height,T.a,T.b,T.c,T.d,T.e,T.f,I.texKey,JSON.stringify(I.ov||{}),I.ocean,g.cfg.borders?g.cfg.borders():1,
+   window.gfLakeColor&&gfLakeColor(),window.gfRiverColor&&gfRiverColor(),window.gfShallowSea&&gfShallowSea(),window._gfSeaC,window.gfRiverLate?gfRiverLate(g):1,
+   typeof gfMS==="function"?gfMS().style:"",typeof allMapsColorMode!=="undefined"?allMapsColorMode:"",DV,JSON.stringify(getSt(ctx))].join("|")}catch(e){return null}}
+function blit(ctx,cv){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";ctx.shadowColor="rgba(0,0,0,0)";ctx.filter="none";ctx.drawImage(cv,0,0);ctx.restore()}
+function draw(g,ctx,I){const s=on(g);if(!s)return;
+ /* (while the view moves nothing can be reused, so the layer is not used: drawn straight on, without the extra copy) */
+ const k=(g._moving||performance.now()-(g._viewT||0)<300)?null:lkey(g,ctx,I);let C=k?LC.get(g):null;
+ if(k&&C&&C.k===k){blit(ctx,C.cv);putSt(ctx,C.st);return}
+ let tgt=ctx;
+ if(k){if(!C)LC.set(g,C={cv:document.createElement("canvas"),k:null,st:null});C.k=null;const cv=ctx.canvas;if(C.cv.width!==cv.width||C.cv.height!==cv.height){C.cv.width=cv.width;C.cv.height=cv.height}
+  tgt=C.cv.getContext("2d");tgt.setTransform(1,0,0,1,0,0);tgt.globalAlpha=1;tgt.globalCompositeOperation="source-over";tgt.clearRect(0,0,cv.width,cv.height);putSt(tgt,getSt(ctx));tgt.setTransform(ctx.getTransform())}
+ FRAME++;STILL=!(g._moving||performance.now()-(g._viewT||0)<300);PEND=false;T0=performance.now();READ=k?ctx:null;let ok=false;
+ try{draw1(g,tgt,I,s);ok=true}finally{PJ=null;READ=null;
+  if(k){const st=getSt(tgt);blit(ctx,C.cv);putSt(ctx,st);C.st=st;if(ok&&!PEND)C.k=k}
+  if(PEND){clearTimeout(PT);PT=setTimeout(redraw,STILL?0:200)}}}
 /* a see-through fill drawn opaque into a layer, then laid on the map once at its strength (overlaps inside it do not darken) */
 let LAYER=null;
 function layered(ctx,alpha,fn){if(alpha>=.999){fn(ctx);return}const cv=ctx.canvas;if(!LAYER)LAYER=document.createElement("canvas");if(LAYER.width!==cv.width||LAYER.height!==cv.height){LAYER.width=cv.width;LAYER.height=cv.height}
  const c=LAYER.getContext("2d");c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,LAYER.width,LAYER.height);c.setTransform(ctx.getTransform());fn(c);
  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=alpha;ctx.drawImage(LAYER,0,0);ctx.restore()}
-function draw1(g,ctx,I,s){JUMP=g._gfProj?g.size().w*.25:Infinity;const pj=projector(g),ov=I.ov||{},sat=I.texKey==="satellite",rel=I.drewRaster&&/^(relief|gfRelShade)/.test(I.texKey||"");
+/* a tile's sea as a path, traced once a frame (it is used as a clip by more than one pass) */
+let OPF=-1;const OP=new Map();
+/* (only ever filled or used as a clip, so the rings are not closed one by one: filling closes them, and closing each of
+   thousands of rings was a large part of a frame's time) */
+function oceanP(d,pj,all){if(OPF!==FRAME){OPF=FRAME;OP.clear()}let m=OP.get(d);if(!m)OP.set(d,m={});const k=all?"a":"s";if(m[k])return m[k];
+ const s=m.s||(m.s=(()=>{const P2=new Path2D();d.ocean.forEach(o=>{if(isLakeSea(o))return;o.rings.forEach(r=>ringPath(P2,pj,r,false))});return P2})());if(!all)return s;
+ /* all of the sea: the same path with the pieces counted as lakes added (the order of the rings does not matter to an even-odd clip) */
+ const P2=new Path2D(s);d.ocean.forEach(o=>{if(isLakeSea(o))o.rings.forEach(r=>ringPath(P2,pj,r,false))});return m.a=P2}
+function draw1(g,ctx,I,s){JUMP=g._gfProj?g.size().w*.25:Infinity;const pj=projector(g);PJ=pj;const ov=I.ov||{},sat=I.texKey==="satellite",rel=I.drewRaster&&/^(relief|gfRelShade)/.test(I.texKey||"");
  const borders=g.cfg.borders?g.cfg.borders():true,coast=s.z>=COASTZ,LT=window.gfRiverLate?gfRiverLate(g):1,z=g.zoom/LT;/* rivers: later on maps other than Relief and Elevation */
  /* each tile is drawn whole (begin, path, fill or stroke) so a tile drawn from its parent can be clipped to its own square */
  const each=fn=>s.tiles.forEach(t=>{if(!t.d)return;ctx.save();if(!boxClip(ctx,pj,t)){ctx.restore();return}try{fn(t.d,t)}finally{ctx.restore()}});
@@ -340,15 +400,17 @@ function draw1(g,ctx,I,s){JUMP=g._gfProj?g.size().w*.25:Infinity;const pj=projec
  if(I.drewRaster&&!sat&&plain&&seaC)try{
    /* sea the picture shows as land (lagoons behind barrier islands, as Laguna Madre; narrow gulfs and estuaries): wherever the
       sharp sea lies inside the map's rough land, which is about where the picture has land, it is filled with the sea colour */
-   const land=(g._base||[]).filter(f=>f&&f.geometry);if(land.length){const LP=d3.geoPath(g.projection(),ctx);
-    each(d=>{if(!d.ocean.length)return;ctx.beginPath();d.ocean.forEach(o=>{if(isLakeSea(o))return;o.rings.forEach(r=>ringPath(ctx,pj,r,true))});ctx.clip("evenodd");
-     ctx.beginPath();land.forEach(f=>LP(f));ctx.fillStyle=seaC;ctx.fill()})}}catch(e){console.error(e)}
+   /* (the map's land is traced once a frame, not once for every tile: tracing every country again for each of thirty tiles was
+      most of the time a frame took close up) */
+   const land=(g._base||[]).filter(f=>f&&f.geometry);if(land.length){let LP2=null;
+    each(d=>{if(!d.ocean.length)return;ctx.clip(oceanP(d,pj,false),"evenodd");
+     if(!LP2){LP2=new Path2D();const LP=d3.geoPath(g.projection(),LP2);land.forEach(f=>LP(f))}ctx.beginPath();ctx.fillStyle=seaC;ctx.fill(LP2)})}}catch(e){console.error(e)}
  /* Elevation: the named lakes the tiles store as sea (Lake Maracaibo, Lagoa dos Patos) in the lakes' blue, kept to the tiles'
     water, so they look as every other lake does (zoomed out they are the map's own lakes, in the same blue). Relief: the same,
     in the palette's shallow-sea colour (the coarse tiles hold no lake there, and the picture shows its own lake colour); the
     outline is grown a little, still kept to the water, so no rim of the picture's colour shows along a rough shore */
  if(ov.lakes&&(elev||shal)&&window.gfSeaLake)try{const LK=(globeOverlays().lakes||[]).filter(L=>L&&L.n&&!/^(Caspian|Garabogaz|Kara-?Bogaz)/.test(L.n)&&gfSeaLake(L.n));if(LK.length){const LP=d3.geoPath(g.projection(),ctx);
-   each(d=>{if(!d.ocean.length)return;ctx.beginPath();d.ocean.forEach(o=>o.rings.forEach(r=>ringPath(ctx,pj,r,true)));ctx.clip("evenodd");ctx.beginPath();LK.forEach(L=>LP(L));ctx.fillStyle=elev?"#bedaee":shal;ctx.fill();if(!elev){ctx.strokeStyle=shal;ctx.lineWidth=3;ctx.lineJoin="round";ctx.stroke()}})}}catch(e){}
+   each(d=>{if(!d.ocean.length)return;ctx.clip(oceanP(d,pj,true),"evenodd");ctx.beginPath();LK.forEach(L=>LP(L));ctx.fillStyle=elev?"#bedaee":shal;ctx.fill();if(!elev){ctx.strokeStyle=shal;ctx.lineWidth=3;ctx.lineJoin="round";ctx.stroke()}})}}catch(e){}
  /* which water is open to the sea, over every tile on show first: a lake split over tiles then reads the same in each */
  if(ov.lakes&&seaC)s.tiles.forEach(t=>{if(t.d)seaLinks(t.d,t.z)});
  if(ov.lakes){/* Satellite: only when Lakes is switched on (hover works either way), in clear blue, small lakes coming in with the zoom */
@@ -371,16 +433,17 @@ function draw1(g,ctx,I,s){JUMP=g._gfProj?g.size().w*.25:Infinity;const pj=projec
   const lfo=sat?"rgb(64,138,214)":lf,lfa=sat?.76:1;
   [[0,1],[1,.4]].forEach(([dry,fa])=>{const groups=sat?[[.25,.5],[.5,.75],[.75,1.01]]:[[0,1.01]];
    groups.forEach(([lo,hi])=>{const a=sat?(lo+hi)/2:1;const GT=PER.map(({t,L})=>({t,G:L.filter(K=>!!K.int===!!dry&&(!sat||(v=>v>lo&&v<=hi)(vis(K))))})).filter(x=>x.G.length);if(!GT.length)return;
-    layered(ctx,Math.min(1,a)*fa*lfa,c=>{c.fillStyle=lfo;GT.forEach(({t,G})=>{c.save();if(boxClip(c,pj,t)){/* each lake on its own, even-odd: its islands (Ometepe in Lake Nicaragua) stay holes whichever way their rings run */G.forEach(K=>{c.beginPath();K.rings.forEach(r=>ringPath(c,pj,r,true));c.fill("evenodd")})}c.restore()})});
+    layered(ctx,Math.min(1,a)*fa*lfa,c=>{c.fillStyle=lfo;GT.forEach(({t,G})=>{c.save();if(boxClip(c,pj,t)){/* each lake on its own, even-odd: its islands (Ometepe in Lake Nicaragua) stay holes whichever way their rings run */G.forEach(K=>{c.beginPath();K.rings.forEach(r=>ringPath(c,pj,r,false));c.fill("evenodd")})}c.restore()})});
     if(I.drewRaster||dry){ctx.globalAlpha=Math.min(1,a);ctx.strokeStyle=ls;if(dry)ctx.setLineDash([3,2]);GT.forEach(({t,G})=>{ctx.save();if(boxClip(ctx,pj,t)){ctx.beginPath();G.forEach(K=>K.rings.forEach(r=>edgePath(ctx,pj,r,true)));ctx.stroke()}ctx.restore()});ctx.setLineDash([]);ctx.globalAlpha=1}})})}
  /* Satellite: the tiles give the sharp coast and borders only; rivers are the map's own major ones (and lakes are in the photo) */
  if(ov.rivers&&!sat){ctx.lineJoin="round";ctx.lineCap="round";ctx.globalAlpha=rivA;
   /* wide rivers drawn as water areas, in the river colour */
   const RC=(!elev&&I.drewRaster&&window.gfRiverColor&&gfRiverColor())/* (the Relief map: the Palette's River colour) */||(!elev&&seaC)||rivCol;ctx.globalAlpha=1;/* (edged with a line as wide as a big river's, so a narrow stretch drawn as water, as the Nile's delta branches, reads as the
      same river line that runs into it, not a faint thread beside a bold one) */
-  layered(ctx,seaC&&!elev?1:rivA,c=>{c.fillStyle=c.strokeStyle=RC;c.lineWidth=Math.min(1.8,.55+.07*z);c.lineJoin="round";s.tiles.forEach(t=>{if(!t.d)return;c.save();if(boxClip(c,pj,t)){c.beginPath();t.d.lakes.forEach(K=>{if(K.cls==="river")K.rings.forEach(r=>ringPath(c,pj,r,true))});c.fill("evenodd");c.beginPath();t.d.lakes.forEach(K=>{if(K.cls==="river")K.rings.forEach(r=>edgePath(c,pj,r,true))});c.stroke()}c.restore()})});ctx.globalAlpha=rivA;
+  layered(ctx,seaC&&!elev?1:rivA,c=>{c.fillStyle=c.strokeStyle=RC;c.lineWidth=Math.min(1.8,.55+.07*z);c.lineJoin="round";s.tiles.forEach(t=>{if(!t.d)return;c.save();if(boxClip(c,pj,t)){c.beginPath();t.d.lakes.forEach(K=>{if(K.cls==="river")K.rings.forEach(r=>ringPath(c,pj,r,false))});c.fill("evenodd");c.beginPath();t.d.lakes.forEach(K=>{if(K.cls==="river")K.rings.forEach(r=>edgePath(c,pj,r,true))});c.stroke()}c.restore()})});ctx.globalAlpha=rivA;
   /* a river stops at a lake's shore: inside each tile, its lakes are cut out of where rivers are drawn */
-  const lakeOut=d=>{if(!ov.lakes)return;const K=d.lakes.filter(k=>k.cls!=="river").concat(bigLakes(d));if(!K.length)return;const{w,h}=g.size();ctx.beginPath();ctx.rect(-60,-60,w+120,h+120);K.forEach(k=>k.rings.forEach(r=>ringPath(ctx,pj,r,true)));ctx.clip("evenodd")};
+  /* (each tile's cut-out is traced once a frame and kept, not again for every river look) */
+  const LO=new Map(),lakeOut=d=>{if(!ov.lakes)return;let P2=LO.get(d);if(P2===undefined){const K=d.lakes.filter(k=>k.cls!=="river").concat(bigLakes(d));P2=null;if(K.length){const{w,h}=g.size();P2=new Path2D();P2.rect(-60,-60,w+120,h+120);K.forEach(k=>k.rings.forEach(r=>ringPath(P2,pj,r,false)))}LO.set(d,P2)}if(!P2)return;ctx.beginPath();ctx.clip(P2,"evenodd")};
   /* major rivers bold from the start; every other river fades in at its own zoom, by how far it reaches (long ones first,
      short ones later), so they do not all appear at once; small rivers and streams later still and thinner */
   ctx.strokeStyle=RC;const B=new Map();
@@ -425,7 +488,8 @@ function lagoonAt(ll){let best=null,bd=1;for(const[n,x,y,r]of LAGOONS){const d=M
 function lakeAt(s,ll){for(const t of s.tiles){if(!t.d)continue;for(const K of t.d.lakes.concat(bigLakes(t.d).filter(K=>!isNamedSea(K)))){if(ll[0]<K.bb[0]||ll[0]>K.bb[2]||ll[1]<K.bb[1]||ll[1]>K.bb[3])continue;if(inRings(K.rings,ll))return K}}return null}
 /* lakes the tiles leave unnamed (Crater Lake…) are named from a list of about 7,000 named lakes and their positions
    (Wikidata, CC0): a named point inside the lake, or just off its shore, names it */
-let GAZ=null,GAZG=null;function gazLoad(){if(GAZ)return;GAZ=[];fetch("textures/GF_LAKENAMES.json").then(r=>r.ok?r.json():[]).then(d=>{GAZ=d;GAZG=new Map();d.forEach(p=>{const k=Math.floor(p[1])+","+Math.floor(p[2]);let a=GAZG.get(k);if(!a)GAZG.set(k,a=[]);a.push(p)})}).catch(()=>{})}
+let GAZ=null,GAZG=null;/* (the lake names file is fetched and read once for the page: the search and the detail layer each fetched it) */window.gfLakeNamesJSON=window.gfLakeNamesJSON||(()=>{let P=null;return()=>P||(P=fetch("textures/GF_LAKENAMES.json").then(r=>r.ok?r.json():[]))})();
+function gazLoad(){if(GAZ)return;GAZ=[];gfLakeNamesJSON().then(d=>{GAZ=d;GAZG=new Map();d.forEach(p=>{const k=Math.floor(p[1])+","+Math.floor(p[2]);let a=GAZG.get(k);if(!a)GAZG.set(k,a=[]);a.push(p)})}).catch(()=>{})}
 function gazName(K){if(K._gz!==undefined)return K._gz;gazLoad();if(!GAZG)return null;K._gz=null;const b=K.bb,pad=.03;let best=null,bd=1e9;const cx=(b[0]+b[2])/2,cy=(b[1]+b[3])/2;
  for(let x=Math.floor(b[0]-pad);x<=Math.floor(b[2]+pad);x++)for(let y=Math.floor(b[1]-pad);y<=Math.floor(b[3]+pad);y++){const a=GAZG.get(x+","+y);if(!a)continue;for(const p of a){if(p[1]<b[0]-pad||p[1]>b[2]+pad||p[2]<b[1]-pad||p[2]>b[3]+pad)continue;
   const inside=inRings(K.rings,[p[1],p[2]]),d=(inside?0:1)+Math.hypot(p[1]-cx,p[2]-cy)*1e-3;if(d<bd){bd=d;best=p}}}
@@ -542,10 +606,23 @@ function appSides(l){const F=APPF;if(!F||!F.length)return null;const n=l.length/
   /* about 7 km to each side: the app's shapes can be a few kilometres off the tiles' line */const k=.063/L,ox=-dy*k/Math.max(.2,Math.cos(y0*Math.PI/180)),oy=dx*k*Math.cos(y0*Math.PI/180),mx=(x0+x1)/2,my=(y0+y1)/2;
   const a=who(mx+ox,my+oy),b=who(mx-ox,my-oy);tot++;if(a!==b&&(a||b))diff++}
  return tot>0&&diff/tot>=.6}
+/* the tiles' borders less their stretches over the sea */
+function wetCut(d,list){const O=d.ocean;if(!O.length)return list;const wet=(x,y)=>O.some(o=>inRings(o.rings,[x,y]));
+ return list.map(B=>{const ls=[];B.ls.forEach(l=>{let cur=[];const flush=()=>{if(cur.length>=6)ls.push(Float64Array.from(cur));cur=[]};
+   for(let i=0;i+3<l.length;i+=3){if(wet((l[i]+l[i+3])/2,(l[i+1]+l[i+4])/2)){flush();continue}if(!cur.length)cur.push(l[i],l[i+1],l[i+2]);cur.push(l[i+3],l[i+4],l[i+5])}flush()});return{disp:B.disp,ls}})}
+/* which of a tile's lower-level lines are country borders (appSides) is worked out a few milliseconds at a time between frames,
+   not all at once while a frame is drawn (it held up the map for a second or two as the tiles of a new place came in, most
+   of them province lines that are not drawn anyway); until then the tile's other borders are drawn */
+let DV=0;
+function apJob(d){const F=APPF,todo=[],res=new Map();d.borders.forEach((B,bi)=>{if(B.lv>2)B.ls.forEach((l,li)=>todo.push([bi,li,l]))});let i=0;d._apJ=1;
+ const step=()=>{if(busy()){setTimeout(step,120);return}const t0=performance.now(),keep=APPF;APPF=F;try{while(i<todo.length){const[bi,li,l]=todo[i++];res.set(bi+":"+li,!!appSides(l));if(performance.now()-t0>8)break}}catch(e){console.error(e);i=todo.length}finally{APPF=keep}
+  if(i<todo.length){setTimeout(step,16);return}
+  d.borders=d.borders.map((B,bi)=>{if(!(B.lv>2))return B;const ls=B.ls.filter((l,li)=>res.get(bi+":"+li));return ls.length?{disp:B.disp,lv:B.lv,ls,ok:1}:null}).filter(Boolean).map(B=>(B.lv>2&&(B.lv=2),B));
+  d._blI=null;DV++;redraw()};
+ setTimeout(step,0)}
 function landBorders(d){if(d._bl)return d._bl;if(d.borders.some(B=>B.lv>2)){if(!APPF||!APPF.length)return d.borders.filter(B=>!(B.lv>2));
-  d.borders=d.borders.map(B=>{if(!(B.lv>2))return B;const ls=B.ls.filter(l=>appSides(l));return ls.length?{disp:B.disp,lv:B.lv,ls,ok:1}:null}).filter(Boolean).map(B=>(B.lv>2&&(B.lv=2),B))}/* every piece of sea, sea lakes included (the Gulf of Venezuela lies in Maracaibo's rough outline) */const O=d.ocean;if(!O.length)return(d._bl=d.borders);const wet=(x,y)=>O.some(o=>inRings(o.rings,[x,y]));
-  d._bl=d.borders.map(B=>{const ls=[];B.ls.forEach(l=>{let cur=[];const flush=()=>{if(cur.length>=6)ls.push(Float64Array.from(cur));cur=[]};
-   for(let i=0;i+3<l.length;i+=3){if(wet((l[i]+l[i+3])/2,(l[i+1]+l[i+4])/2)){flush();continue}if(!cur.length)cur.push(l[i],l[i+1],l[i+2]);cur.push(l[i+3],l[i+4],l[i+5])}flush()});return{disp:B.disp,ls}});return d._bl}
+  if(!d._apJ)apJob(d);return d._blI||(d._blI=wetCut(d,d.borders.filter(B=>!(B.lv>2))))}
+ /* every piece of sea, sea lakes included (the Gulf of Venezuela lies in Maracaibo's rough outline) */return(d._bl=wetCut(d,d.borders))}
 /* the hovered country's outline when zoomed in: the detailed coast and borders, kept to a band around its rough outline (its
    rough shape can be several kilometres off), instead of the rough outline itself. Returns false when there is no detail. */
 let HM=null,HL=null;

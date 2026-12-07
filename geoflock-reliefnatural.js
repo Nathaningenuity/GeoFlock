@@ -22,6 +22,11 @@ function install(){
  /* WebGL keeps one texture per key: the Natural Earth pictures get their own */
  if(typeof GlobeGL!=="undefined"&&GlobeGL.prototype.texture&&!GlobeGL.prototype.texture._gfNE){const _t=GlobeGL.prototype.texture;GlobeGL.prototype.texture=function(key,imgs){return _t.call(this,key==="relief"&&on()?"reliefNE":key,imgs)};GlobeGL.prototype.texture._gfNE=1}
  const _gi=globeImages;globeImages=function(key,cb){return _gi.call(this,key==="relief"&&on()?"reliefNE":key,cb)};
+ /* the globe picture is asked for the moment Maps is chosen (the press on its tab, or the switch itself), not once the map
+    has been built: it then loads and decodes while the page is busy building the map, and the Relief globe shows seconds sooner */
+ {const pre=()=>{try{if(typeof allMapsColorMode==="undefined"||allMapsColorMode==="relief")globeImages("relief",()=>{})}catch(e){}};
+  document.addEventListener("pointerdown",e=>{try{if(e.target&&e.target.closest&&e.target.closest("#appModeAllMapsBtn"))pre()}catch(x){}},true);
+  if(typeof switchAppMode==="function"&&!switchAppMode._gfPre){const _sw=switchAppMode;switchAppMode=function(m){if(m==="allmaps")pre();return _sw.apply(this,arguments)};switchAppMode._gfPre=1}}
  /* the older code turns any style it does not know back into Bright: it runs as Bright, then the pictures are swapped */
  const _ra=gfReliefApply;gfReliefApply=function(){if(!on())return _ra.apply(this,arguments);const M=gfMS();M.style="bright";let r;try{gfP().reliefClassic=false;r=_ra.apply(this,arguments)}finally{M.style=ID}
   const set=(id,u)=>{const el=document.getElementById(id);if(el&&el.getAttribute("href")!==u)el.setAttribute("href",u)};set("allMapsReliefLayer",IMG.all);set("atlasReliefLayer",IMG.atlas);
