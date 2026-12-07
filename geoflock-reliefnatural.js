@@ -8,6 +8,48 @@ const ID="natural",NAME="Natural Earth",V="?v=1";
 const IMG={all:"textures/reliefAllMaps_NE.webp"+V,atlas:"textures/reliefAtlas_NE.webp"+V,w:"textures/GLOBE_RELIEF_W_LK_NE.webp"+V,e:"textures/GLOBE_RELIEF_E_LK_NE.webp"+V};
 const PAL={sea:["#3a95e0","#1f6fc4","#1257ab","#0b4594"],land:["#5fb04f","#e2d64a","#e9a866","#f2f4f8"],lake:"#2f7ab8"};
 let ALLOW=0;const on=()=>{try{return gfMS().style===ID}catch(e){return false}};
+/* ---- loaded in two steps, so the picture is clear sooner ----
+   First a half-size copy of each picture (the same picture made smaller, textures/*_NE_M.webp: 2048 x 2048 halves for the
+   globe, 4000 wide for the flat maps; about a fifth of the bytes), then the full picture. The full ones are fetched only
+   once no half-size one is still loading, so the two never share the connection. Every picture is decoded before it is
+   shown and replaces the one before in one swap (the one before stays until then); a step is never taken back. */
+const MID={w:"textures/GLOBE_RELIEF_W_LK_NE_M.webp"+V,e:"textures/GLOBE_RELIEF_E_LK_NE_M.webp"+V,all:"textures/reliefAllMaps_NE_M.webp"+V,atlas:"textures/reliefAtlas_NE_M.webp"+V};
+const PG={n:0,waits:[],ready:new Set(),loading:new Map(),tried:new Set(),cbs:[],gm:null,gf:null};
+const FULL=new Set([IMG.w,IMG.e,IMG.all,IMG.atlas]);
+function decodeImg(u,hi){return new Promise(res=>{const im=new Image();try{im.fetchPriority=hi?"high":"low"}catch(e){}im.decoding="async";
+ const ok=()=>res(im),bad=()=>res(null);im.src=u;
+ (im.decode?im.decode():Promise.reject()).then(ok,()=>{if(im.complete){im.naturalWidth?ok():bad();return}im.onload=ok;im.onerror=bad})})}
+/* a full picture waits until no half-size one is loading */
+function gate(){return PG.n?new Promise(r=>PG.waits.push(r)):Promise.resolve()}
+function load(u,mid){if(PG.loading.has(u))return PG.loading.get(u);let p;
+ if(mid){PG.n++;p=decodeImg(u,1).then(im=>{if(--PG.n===0)PG.waits.splice(0).forEach(f=>f());return im})}
+ else p=gate().then(()=>decodeImg(u,0));
+ p=p.then(im=>{if(im)PG.ready.add(u);return im});PG.loading.set(u,p);return p}
+function refresh(){const cbs=PG.cbs.splice(0);cbs.forEach(f=>{try{f()}catch(e){}});try{amGlobe&&amGlobe.request()}catch(e){}}
+/* the globe: the half-size halves, then the full ones (the full ones are what the globe has always used, under the same key) */
+function globeMid(){if(!PG.gm)PG.gm=Promise.all([load(MID.w,1),load(MID.e,1)]).then(a=>{const F=_globeImgs.reliefNE;
+  if(a[0]&&a[1]&&!(F&&F.ready)){_globeImgs.reliefNEmid={cbs:[],ready:true,imgs:a};refresh()}});return PG.gm}
+function globeFull(){if(!PG.gf)PG.gf=Promise.all([load(IMG.w),load(IMG.e)]).then(a=>{const F=_globeImgs.reliefNE;if(F&&F.ready)return;
+  if(a[0]&&a[1]){const cbs=F?F.cbs:[];_globeImgs.reliefNE={cbs:[],ready:true,imgs:a};cbs.forEach(f=>{try{f()}catch(e){}});
+   /* the half-size halves are not needed any more */delete _globeImgs.reliefNEmid;PG.loading.delete(MID.w);PG.loading.delete(MID.e)}
+  else PG.failed=true;refresh()});return PG.gf}
+/* (handed on through the page's own globeImages, which readies loaded pictures for the globe the same way as always) */
+function neImgs(gi,self,cb){const F=_globeImgs.reliefNE;if(F&&F.ready)return gi.call(self,"reliefNE",cb);
+ /* (full ones that failed are asked for again the usual way, the half-size ones shown meanwhile) */
+ if(PG.failed){const r=gi.call(self,"reliefNE",cb),M=_globeImgs.reliefNEmid;return r||(M&&M.ready?gi.call(self,"reliefNEmid",cb):null)}
+ if(cb&&!PG.cbs.includes(cb)){PG.cbs.push(cb);if(PG.cbs.length>40)PG.cbs.splice(0,PG.cbs.length-40)}
+ globeMid();globeFull();const M=_globeImgs.reliefNEmid;return M&&M.ready?gi.call(self,"reliefNEmid",cb):null}
+/* the flat maps: the best picture that is ready (the half-size one while the full one loads). As before, a map's picture
+   is fetched by the map's own image when the map is on screen; the full one is fetched once that image has the half-size one */
+const FLAT=[["allMapsReliefLayer",IMG.all,MID.all],["atlasReliefLayer",IMG.atlas,MID.atlas]];
+function flatSet(){FLAT.forEach(([id,full,mid])=>{const el=document.getElementById(id);if(!el)return;const h=el.getAttribute("href");
+ if(PG.ready.has(full)){if(h!==full)el.setAttribute("href",full);return}
+ if(!el._gfMid){el._gfMid=1;el.addEventListener("load",()=>{if(el.getAttribute("href")!==mid||PG.tried.has(full))return;PG.tried.add(full);
+   load(full).then(im=>{PG.loading.delete(full);/* (the map's own image holds the picture from here) */
+    /* swapped in only where the half-size one is showing (not over your own shades' picture) */const e=document.getElementById(id);if(im&&on()&&e&&e.getAttribute("href")===mid)e.setAttribute("href",full)})})}
+ if(h!==mid)el.setAttribute("href",mid)})}
+/* other files that read the full pictures (your own shades) take the same loaded picture, in turn */
+window.gfRelProg={img:u=>FULL.has(u)?load(u):null,state:()=>({n:PG.n,ready:[...PG.ready].map(u=>u.split("/").pop())})};
 function install(){
  if(typeof GF_STYLE_ORDER==="undefined"||typeof gfReliefApply!=="function"||typeof gfSetStyle!=="function"||typeof GLOBE_TEX==="undefined")return false;
  if(gfReliefApply._gfNE)return true;
@@ -17,11 +59,14 @@ function install(){
  /* the style last chosen here (kept apart from the app's settings, which an older timer can reset) */
  try{const M=gfMS();let want=null;try{want=localStorage.getItem("gfReliefStyle")}catch(e){}
   if(!want||want==="classic")want=ID;if(M.style!==want&&(want===ID||GF_STYLE_ORDER.some(x=>x[0]===want))){M.style=want;gfMSsave()}M.neDefault=1;gfP().reliefClassic=false}catch(e){}
- GLOBE_TEX.reliefNE={kind:"halves",src:[IMG.w,IMG.e]};
+ GLOBE_TEX.reliefNE={kind:"halves",src:[IMG.w,IMG.e]};GLOBE_TEX.reliefNEmid={kind:"halves",src:[MID.w,MID.e]};
  /* the globe's painted relief asks for "relief": it gets the Natural Earth halves while the style is on */
  /* WebGL keeps one texture per key: the Natural Earth pictures get their own */
- if(typeof GlobeGL!=="undefined"&&GlobeGL.prototype.texture&&!GlobeGL.prototype.texture._gfNE){const _t=GlobeGL.prototype.texture;GlobeGL.prototype.texture=function(key,imgs){return _t.call(this,key==="relief"&&on()?"reliefNE":key,imgs)};GlobeGL.prototype.texture._gfNE=1}
- const _gi=globeImages;globeImages=function(key,cb){return _gi.call(this,key==="relief"&&on()?"reliefNE":key,cb)};
+ if(typeof GlobeGL!=="undefined"&&GlobeGL.prototype.texture&&!GlobeGL.prototype.texture._gfNE){const _t=GlobeGL.prototype.texture;GlobeGL.prototype.texture=function(key,imgs){let k=key==="relief"&&on()?"reliefNE":key;
+  /* the half-size halves get a key of their own; once the full ones are in, theirs is let go */
+  if(k==="reliefNE"){const M=_globeImgs.reliefNEmid;if(M&&imgs===M.imgs)k="reliefNEmid";else if(this.tex.reliefNEmid&&this.tex.reliefNE){const T=this.tex.reliefNEmid;delete this.tex.reliefNEmid;try{T.list.forEach(t=>this.gl.deleteTexture(t))}catch(e){}}}
+  return _t.call(this,k,imgs)};GlobeGL.prototype.texture._gfNE=1}
+ const _gi=globeImages;globeImages=function(key,cb){const k=key==="relief"&&on()?"reliefNE":key;return k==="reliefNE"?neImgs(_gi,this,cb):_gi.call(this,k,cb)};
  /* the globe picture is asked for the moment Maps is chosen (the press on its tab, or the switch itself), not once the map
     has been built: it then loads and decodes while the page is busy building the map, and the Relief globe shows seconds sooner */
  {const pre=()=>{try{if(typeof allMapsColorMode==="undefined"||allMapsColorMode==="relief")globeImages("relief",()=>{})}catch(e){}};
@@ -29,7 +74,7 @@ function install(){
   if(typeof switchAppMode==="function"&&!switchAppMode._gfPre){const _sw=switchAppMode;switchAppMode=function(m){if(m==="allmaps")pre();return _sw.apply(this,arguments)};switchAppMode._gfPre=1}}
  /* the older code turns any style it does not know back into Bright: it runs as Bright, then the pictures are swapped */
  const _ra=gfReliefApply;gfReliefApply=function(){if(!on())return _ra.apply(this,arguments);const M=gfMS();M.style="bright";let r;try{gfP().reliefClassic=false;r=_ra.apply(this,arguments)}finally{M.style=ID}
-  const set=(id,u)=>{const el=document.getElementById(id);if(el&&el.getAttribute("href")!==u)el.setAttribute("href",u)};set("allMapsReliefLayer",IMG.all);set("atlasReliefLayer",IMG.atlas);
+  flatSet();
   try{RELIEF_SEA_RAMP.splice(0,RELIEF_SEA_RAMP.length,...PAL.sea);RELIEF_LAND_COVER.forEach((x,i)=>{x[0]=PAL.land[i]})}catch(e){}return r};gfReliefApply._gfNE=1;
  /* older code puts any style it does not know back to Bright (a timer set up before this file): only a real choice may
     move off Natural Earth */

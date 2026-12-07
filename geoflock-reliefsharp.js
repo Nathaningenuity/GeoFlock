@@ -22,11 +22,11 @@ const BASE="textures/reliefhr2/",V="?v=1",PPD_BASE=8192/360,LV=[{ppd:30,deg:12,c
 const ON=PPD_BASE*.85,ON1=LV[0].ppd*1.05,PRE0=PPD_BASE*.55,PRE1=LV[0].ppd*.7,FADE=260;
 /* ---- tiles: fetched and decoded off the page, kept (most recent 400) ---- */
 const IMG=new Map();
-function load(k){const u=BASE+k+".webp"+V;
- if(window.createImageBitmap&&window.fetch)return fetch(u).then(r=>r.ok?r.blob():null).then(b=>b?createImageBitmap(b):null).catch(()=>null);
+function load(k,lo){const u=BASE+k+".webp"+V;
+ if(window.createImageBitmap&&window.fetch)return fetch(u,lo?{priority:"low"}:undefined).then(r=>r.ok?r.blob():null).then(b=>b?createImageBitmap(b):null).catch(()=>null);
  return new Promise(res=>{const im=new Image();im.onload=()=>(im.decode?im.decode().catch(()=>{}):Promise.resolve()).then(()=>res(im));im.onerror=()=>res(null);im.src=u})}
-function img(k){if(IMG.has(k)){const v=IMG.get(k);IMG.delete(k);IMG.set(k,v);return v}
- const p=load(k);IMG.set(k,p);while(IMG.size>400)IMG.delete(IMG.keys().next().value);return p}
+function img(k,lo){if(IMG.has(k)){const v=IMG.get(k);IMG.delete(k);IMG.set(k,v);return v}
+ const p=load(k,lo);IMG.set(k,p);while(IMG.size>400)IMG.delete(IMG.keys().next().value);return p}
 const isRelief=k=>/^(relief|gfRelShade|reliefAdj)/.test(k||"");
 function wanted(){try{return gfMS().style==="natural"&&allMapsColorMode==="relief"&&!(typeof gfStyleGen==="function"&&gfStyleGen())&&!(typeof gfSeaLevel==="function"&&gfSeaLevel())}catch(e){return false}}
 let P=null,busy=false,timer=0,lastShown=0,preKey="",preT=0;
@@ -86,9 +86,13 @@ const maxC=G=>Math.floor(Math.min(4096,G.getParameter(G.MAX_TEXTURE_SIZE)||4096)
 /* the loading ring (geoflock-busy.js) turns while a patch is fetched and made */
 async function build(gv,o,lv,sig){const B=window.gfSharpBusy;if(B)B.start("relief-globe",lv+"|"+sig+"|"+gv.rot.map(v=>v.toFixed(2))+"|"+gv.zoom.toFixed(3));try{return await build0(gv,o,lv,sig)}finally{if(B)B.done("relief-globe")}}
 async function build0(gv,o,lv,sig){busy=true;try{const G=gv.gl&&gv.gl.gl;if(!G){busy=false;return}
+ /* (the shading not painted yet: tried again on a later frame) */if(/^gfRelShade/.test(o.key||"")&&!eqLayers()){busy=false;return}
  const tf=tilesFor(gv,lv,maxC(G));if(!tf){busy=false;return}const{c0,c1,r0,r1,D,ks}=tf;
  const key=[lv,c0,c1,r0,r1,sig].join(",");if(P&&P.key===key){busy=false;return}
- const ims=await Promise.all(ks.map(k=>img(k[2])));
+ const imP=Promise.all(ks.map(k=>img(k[2])));
+ /* the half-size patch shown first on the way to the full one: the full tiles are fetched meanwhile, after these */
+ if(lv===0&&gv._gfWant1){const t1=tilesFor(gv,1,maxC(G));if(t1)t1.ks.forEach(t=>img(t[2],1))}
+ const ims=await imP;
  const cols=c1-c0+1,rows=r1-r0+1,cw=cols*T,ch=rows*T,cv=document.createElement("canvas");cv.width=cw;cv.height=ch;const x=cv.getContext("2d",{willReadFrequently:true});
  ks.forEach(([i,j],n)=>{if(ims[n])x.drawImage(ims[n],i*T,j*T)});
  const bb=[c0*D-180,90-r0*D,cols*D,rows*D];
@@ -106,9 +110,19 @@ async function build0(gv,o,lv,sig){busy=true;try{const G=gv.gl&&gv.gl.gl;if(!G){
  G.activeTexture(G.TEXTURE0);if(P&&P.tex&&P.gl===G)try{G.deleteTexture(P.tex)}catch(e){}
  /* fades in only when nothing sharp was showing; a step up from half-size to full tiles is one swap */
  const now=performance.now();
- P={key,lv,sig,gl:G,tex:t,bb,box:[c0*D-180,c1*D-180+D,90-r1*D-D,90-r0*D],t0:lastShown?-1e9:now};busy=false;req()}catch(e){console.error(e);busy=false}}
+ P={key,lv,sig,gl:G,tex:t,bb,box:[c0*D-180,c1*D-180+D,90-r1*D-D,90-r0*D],t0:lastShown?-1e9:now,vk:vkOf(gv)};busy=false;req()}catch(e){console.error(e);busy=false}}
+const vkOf=gv=>gv.rot.map(v=>v.toFixed(2)).join()+"|"+gv.zoom.toFixed(3);
+/* how much of the view the shown patch covers */
+function overlap(gv){if(!P)return 0;const v=viewBox(gv);if(!v)return 0;const vw=v.l1-v.l0,vh=v.b1-v.b0;if(!(vw>0&&vh>0))return 0;
+ let l=((v.l0-P.box[0])%360+360)%360;if(l>180)l-=360;const ix=Math.max(0,Math.min(l+vw,P.box[1]-P.box[0])-Math.max(l,0)),iy=Math.max(0,Math.min(v.b1,P.box[3])-Math.max(v.b0,P.box[2]));return ix*iy/(vw*vh)}
+/* zoomed in where the full tiles are wanted: the half-size patch first (a quarter of the tiles and of the work, so it is
+   there in a fraction of the time), then the full one replaces it. Not when a full patch already covers most of the view
+   (that would be a step back there), nor once the half-size patch for this view is made */
+function mid1(gv,sg){if(!P||P.sig!==sg)return true;if(P.lv===0)return!(inside(gv)||P.vk===vkOf(gv));return overlap(gv)<.25}
 function inside(gv){if(!P)return false;const v=viewBox(gv);if(!v)return false;const l=((v.l0-P.box[0])%360+360)%360,r=l+(v.l1-v.l0);return l>=0&&r<=P.box[1]-P.box[0]+1e-6&&v.b0>=P.box[2]-1e-6&&v.b1<=P.box[3]+1e-6}
-function sigNow(o){let s=/^gfRelShade/.test(o.key||"")?"s"+(EQ?EQ.sk:"")+(window.GFL?GFL.shadeKey:""):"p";const a=adjNow();if(a)s+="|"+JSON.stringify(a);return s}
+/* (the shading's own key only: EQ is made during the first build, so counting it made the first patch out of date the
+   moment it was ready, and it was built a second time) */
+function sigNow(o){let s=/^gfRelShade/.test(o.key||"")?"s"+(window.GFL?GFL.shadeKey:""):"p";const a=adjNow();if(a)s+="|"+JSON.stringify(a);return s}
 /* fetch ahead the tiles the next step will need, a few at a time */
 function prefetch(gv,lv){const now=performance.now();if(now-preT<300)return;preT=now;const G=gv.gl&&gv.gl.gl;if(!G)return;const tf=tilesFor(gv,lv,maxC(G));if(!tf)return;
  const k=lv+":"+tf.c0+","+tf.r0+","+tf.c1+","+tf.r1;if(k===preKey)return;preKey=k;tf.ks.forEach(t=>img(t[2]))}
@@ -120,7 +134,7 @@ const patch=function(G,o){const gv=o&&o.gv;if(!gv||gv._flat||!isRelief(o.key)||!
  if(!busy&&!fresh){clearTimeout(timer);timer=setTimeout(function go(){
    /* while the globe moves, only rebuild once the view has left the sharp part (the work is off the page, so this does not stall it) */
    if(gv._moving&&P&&P.lv===lv&&P.sig===sigNow(o)&&inside(gv)){timer=setTimeout(go,250);return}
-   if(!busy)build(gv,o,lv,sigNow(o))},P?(gv._moving?300:60):0)}
+   if(!busy){const sg=sigNow(o);gv._gfWant1=0;build(gv,o,lv===1&&mid1(gv,sg)?(gv._gfWant1=1,0):lv,sg)}},P?(gv._moving?300:60):0)}
  /* a patch made with other shading or shades is never shown */
  if(!P||P.sig!==sig)return null;const now=performance.now(),f=Math.max(0,Math.min(1,(now-P.t0)/FADE));
  if(f<1)requestAnimationFrame(req);lastShown=now;return{tex:P.tex,bb:P.bb,a:f}};

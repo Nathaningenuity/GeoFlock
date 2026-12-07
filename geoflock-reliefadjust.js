@@ -11,7 +11,8 @@ const CLASSES=[["forest","Forest",[-62,-4]],["grass","Grassland",[-100,40]],["de
 const SRC={natural:{w:"textures/GLOBE_RELIEF_W_LK_NE.webp?v=1",e:"textures/GLOBE_RELIEF_E_LK_NE.webp?v=1",all:"textures/reliefAllMaps_NE.webp?v=1",atlas:"textures/reliefAtlas_NE.webp?v=1"},
  bright:{w:"textures/GLOBE_RELIEF_W_LK.webp",e:"textures/GLOBE_RELIEF_E_LK.webp",all:"textures/reliefAllMaps.webp",atlas:"textures/reliefAtlas.webp"}};
 const style=()=>{try{const s=gfMS().style;return SRC[s]?s:null}catch(e){return null}};
-const load=u=>new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=rej;im.src=u});
+/* the Natural Earth pictures come from geoflock-reliefnatural.js's loader (the same picture, fetched once, after the half-size ones) */
+const load=u=>{const P=window.gfRelProg&&gfRelProg.img(u);if(P)return P.then(im=>im||Promise.reject(new Error(u)));return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=rej;im.src=u})};
 const hx=c=>"#"+c.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,"0")).join("");
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 /* the colours each picture already uses for each kind of ground (averaged round a typical spot) */

@@ -93,6 +93,9 @@ if(typeof gfGlobeKey==="function"){const VG={key:null,sig:null,busy:false,n:0};c
  const toEq=src=>{const W=GFG.W,H=GFG.H,lut=gfGlobeLut(),S=src.getContext("2d").getImageData(0,0,src.width,src.height).data,c=mk(W,H),x=c.getContext("2d"),D=x.createImageData(W,H),d=D.data;
   for(let i=0,j=0;i<W*H;i++,j+=4){const k=lut[i]*4;if(k<0)continue;d[j]=S[k];d[j+1]=S[k+1];d[j+2]=S[k+2];d[j+3]=S[k+3]}x.putImageData(D,0,0);return c};
  function build(sig){const imgs=globeImages("relief",()=>gfGlobeDirty());if(!imgs||imgs.length!==2){VG.busy=false;return}
+  /* the key names the picture actually used: the relief comes in two steps (half-size, then full, geoflock-reliefnatural.js),
+     and the full one may have come in since the build was asked for; under the older key it was built a second time */
+  try{if(VG.ids){if(!VG.ids.has(imgs))VG.ids.set(imgs,VG.ids.n=(VG.ids.n||0)+1);sig=sig.replace(/\|[^|]*$/,"|"+VG.ids.get(imgs))}}catch(e){}
   const eqS=toEq(GFL.canv.shade),eqL=GFL.canv.light?toEq(GFL.canv.light):null,W=GFG.W,H=GFG.H;
   const out=imgs.map((im,h)=>{const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height,c=mk(iw,ih),x=c.getContext("2d");x.drawImage(im,0,0,iw,ih);x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";
    x.globalCompositeOperation="multiply";x.drawImage(eqS,h*W/2,0,W/2,H,0,0,iw,ih);if(eqL){x.globalCompositeOperation="screen";x.drawImage(eqL,h*W/2,0,W/2,H,0,0,iw,ih)}x.globalCompositeOperation="source-over";return c});
