@@ -378,6 +378,13 @@ setInterval(()=>{try{if(typeof stGlobe!=="undefined"&&stGlobe){wire(stGlobe);if(
    ring). The usual white line straddles the border, and on a place only a few pixels wide it filled the whole place with
    white: here the line is drawn just outside the coast, so the land and its relief stay visible inside, under a light tint */
 (function(){const P=GlobeView.prototype,_r=P._render;
+ /* the outline as the map draws it at this zoom (globeLod: zoomed in, the Natural Earth 10 m shapes the fill uses), not the
+    shape behind the fill: for some small places that is much coarser (Sint Maarten's is a thin 9-point sliver across the
+    south of the island, so its highlight was a parallelogram that did not follow the coast). A 10 m shape much smaller or
+    larger than the map's own (Vatican's is a speck) is not used. Never wider than the place: no hover boost */
+ const drawn=(g,f)=>{try{if(typeof globeLod!=="function"||typeof FEATURES==="undefined"||!FEATURES.globeLod||!g._lodLevel)return f;const l=globeLod(f,g._lodLevel(g.size().r));
+  if(!l||l===f||!l.geometry)return f;const a=d3.geoArea(f),b=d3.geoArea(l);return b>a*.4&&b<a*2.5?l:f}catch(e){return f}};
+ window.gfDrawnShape=drawn;
  const small=(g,code)=>{const fs=(g._base||[]).filter(f=>f&&f.properties&&f.properties.c===code);if(!fs.length)return null;let pa=0;try{const gp=d3.geoPath(g.projection());fs.forEach(f=>{pa+=gp.area(f)})}catch(e){return null}return pa<900?fs:null};
  P._render=function(){const code=this.hot;let fs=null;try{if(code&&this.ctx)fs=small(this,code)}catch(e){}
   /* the main drawing leaves this place's outline to the code below */
@@ -385,11 +392,29 @@ setInterval(()=>{try{if(typeof stGlobe!=="undefined"&&stGlobe){wire(stGlobe);if(
   try{const ctx=this.ctx,dpr=(window.gfDpr?gfDpr():Math.min(2,window.devicePixelRatio||1)),{w,h}=this.size();ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
    if(!this._flat){ctx.beginPath();ctx.arc(w/2,h/2,this.size().r,0,2*Math.PI);ctx.clip()}
    const path=d3.geoPath(this.projection(),ctx),lw=2*Math.max(.35,Math.min(1.2,.42*Math.pow(this.zoom,.6)));ctx.lineJoin="round";
-   const shape=()=>{ctx.beginPath();fs.forEach(f=>path(f))};
+   const ds=fs.map(f=>drawn(this,f)),shape=()=>{ctx.beginPath();ds.forEach(f=>path(f))};
    shape();ctx.fillStyle="rgba(255,255,255,.16)";ctx.fill();
    /* only the outer half of a line twice as wide: as wide as the normal highlight, and none of it on the land */
-   ctx.beginPath();ctx.rect(-10,-10,w+20,h+20);fs.forEach(f=>path(f));ctx.clip("evenodd");
+   ctx.beginPath();ctx.rect(-10,-10,w+20,h+20);ds.forEach(f=>path(f));ctx.clip("evenodd");
    shape();ctx.strokeStyle="#ffffff";ctx.lineWidth=lw*2;ctx.stroke();ctx.restore()}catch(e){}return r}})();
+/* on the Maps page, a small place is hovered by the outline drawn for it (above), not by the coarser shape behind the fill:
+   over the drawn island it is hovered (Sint Maarten's south coast, Pointe Blanche, was not; it was named as the sea). What
+   the map's shape already covers is left as it is.
+   Only zoomed in far enough that the map draws the 10 m shapes, and only for places that are small (under about 4,000 km²);
+   never a wider catch round them (no hover boost: the circular ones are for the quizzes only) */
+(function(){const P=GlobeView.prototype,_hit=P.hit;if(!_hit)return;
+ const tiny=g=>{if(g._gfTinyF&&g._gfTinyF.fs===g.features)return g._gfTinyF.list;const list=[];g.features.forEach((f,i)=>{try{if(f&&f.geometry&&f.properties&&f.properties.c&&d3.geoArea(f)<1e-4)list.push(i)}catch(e){}});g._gfTinyF={fs:g.features,list};return list};
+ P.hit=function(cx,cy){const h=_hit.apply(this,arguments);try{
+  if(!h||!h.ll||typeof amGlobe==="undefined"||this!==amGlobe||!window.gfDrawnShape||typeof HI10==="undefined"||!HI10||!this._lodLevel||this._lodLevel(this.size().r)<5)return h;
+  const ll=h.ll,near=b=>b&&ll[1]>=b[0][1]-.05&&ll[1]<=b[1][1]+.05&&(b[0][0]<=b[1][0]?ll[0]>=b[0][0]-.05&&ll[0]<=b[1][0]+.05:ll[0]>=b[0][0]-.05||ll[0]<=b[1][0]+.05);
+  const cand=[],cp=(f,d)=>Object.assign({},f,{geometry:d.geometry});let own=null,ownOut=false;
+  for(const i of tiny(this)){const f=this.features[i];if(!near(this.bounds[i]))continue;const d=gfDrawnShape(this,f);if(d===f)continue;const inD=d3.geoContains(d,ll);
+   if(f.properties.c===h.code){if(inD)own=[f,d];else ownOut=true}else if(inD)cand.push([f,d])}
+  /* f: the drawn shape, which holds the point (the hover's text checks that, and names the sea when it does not) */
+  if(own)return h.f&&!h.boosted&&d3.geoContains(h.f,ll)?h:{code:h.code,f:cp(own[0],own[1]),ll};
+  /* another small place whose drawn outline holds the point, where the map's shapes have none, or the one they have is
+     drawn elsewhere, or only the map's measured catch round a small place reached it */
+  if(cand.length&&(!h.code||ownOut||h.boosted)){const[f,d]=cand[0];return{code:f.properties.c,f:cp(f,d),ll}}}catch(e){}return h}})();
 /* jumping to a country frames its mainland (with the pieces right next to it); far-off islands that belong to it (the
    Azores, the Canaries, Hawaii…) are simply shown if they fit, not used to centre or size the view */
 (function(){const P=GlobeView.prototype,_fly=P.flyTo;if(!_fly)return;

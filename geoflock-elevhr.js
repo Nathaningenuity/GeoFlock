@@ -303,7 +303,7 @@ function build(gv,key,st){const want=sig(gv,key),v=viewBox(gv);if(!v){stopJob();
     G.texParameteri(G.TEXTURE_2D,G.TEXTURE_WRAP_S,G.CLAMP_TO_EDGE);G.texParameteri(G.TEXTURE_2D,G.TEXTURE_WRAP_T,G.CLAMP_TO_EDGE);G.activeTexture(G.TEXTURE0);
     const now=performance.now();me.got=stage;
     /* fades in only when no close-up was showing; the sharper stage replaces the quick one in one swap */
-    P={gl:G,tex:t,bb:[v.lon0,v.lat1,nx*dlon,ny*dlat],key:sig(gv,key),src:want,stage,cell:dlon,H:R.H,nx,ny,z:R.z,noaa:!!R.noaa,late:!!R.late&&!final,t0:lastShown?(P?P.t0:-1e9):now}}}
+    P={gl:G,tex:t,bb:[v.lon0,v.lat1,nx*dlon,ny*dlat],key:sig(gv,key),src:want,stage,cell:dlon,H:R.H,L:R.LND,nx,ny,z:R.z,noaa:!!R.noaa,late:!!R.late&&!final,t0:lastShown?(P?P.t0:-1e9):now}}}
    else if(final&&P&&P.src===want)P.late=false;
    if(stage>=1&&final)stopJob();req(gv)}))};
  if(st===0)one(0);one(1)}
@@ -311,11 +311,28 @@ function blur(H,nx,ny,r){const T=new Float32Array(nx*ny),O=new Float32Array(nx*n
  for(let j=0;j<ny;j++){let s=0,c=0;for(let i=-r;i<nx+r;i++){const a=i+r,b=i-r-1;if(a>=0&&a<nx&&isFinite(H[j*nx+a])){s+=H[j*nx+a];c++}if(b>=0&&b<nx&&isFinite(H[j*nx+b])){s-=H[j*nx+b];c--}if(i>=0&&i<nx)T[j*nx+i]=c?s/c:NaN}}
  for(let i=0;i<nx;i++){let s=0,c=0;for(let j=-r;j<ny+r;j++){const a=j+r,b=j-r-1;if(a>=0&&a<ny&&isFinite(T[a*nx+i])){s+=T[a*nx+i];c++}if(b>=0&&b<ny&&isFinite(T[b*nx+i])){s-=T[b*nx+i];c--}if(j>=0&&j<ny)O[j*nx+i]=c?s/c:NaN}}return O}
 const sig=(gv,key)=>[key,gv.rot[0].toFixed(3),gv.rot[1].toFixed(3),gv.zoom.toFixed(3)].join("|");
-/* the height under the pointer, from the same tiles (zoom 10, about 150 m a pixel); null until that tile has loaded */
-const HV=new Map();
-window.gfElevHeight=function(ll){if(iceZone(ll[0],ll[1])){/* on the ice sheets, the top of the ice from the last close-up worked out (NOAA), if it covers the point */
-  if(!P||!P.noaa)return null;const i=Math.floor((((ll[0]-P.bb[0])%360+360)%360)/P.bb[2]*P.nx),j=Math.floor((P.bb[1]-ll[1])/P.bb[3]*P.ny);if(i<0||j<0||i>=P.nx||j>=P.ny)return null;const h=P.H[j*P.nx+i];return isFinite(h)?Math.round(h):null}const z=10,n=2**z,la=Math.max(-85,Math.min(85,ll[1]))*Math.PI/180,px=(((ll[0]+180)/360)%1+1)%1*n*256,py=(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n*256,tx=Math.floor(px/256),ty=Math.floor(py/256),k=z+"/"+tx+"/"+ty;
- if(!HV.has(k)){HV.set(k,null);mainEng().tile(k).then(h=>{HV.set(k,h);while(HV.size>40)HV.delete(HV.keys().next().value)})}const T=HV.get(k);if(!T)return null;return T[Math.min(255,Math.floor(py-ty*256))*256+Math.min(255,Math.floor(px-tx*256))]};
+/* the height under the pointer (land: true when the pointer is over a country, so a land height is wanted). In order:
+   - the close-up on screen, if it covers the point (on land only where its land mask has land there: a close-up coarser
+     than a small island has sea under it);
+   - else one height tile for the point, asked for once the pointer has rested about 150 ms and kept: zoom 12 (about 38 m a
+     pixel at the equator, enough for atolls and islands such as Saba or Funafuti) for land, zoom 10 for the sea (finer tiles
+     that touch land have the sea at 0 m). While it comes, undefined (the hover shows "…"), and the hover is asked again
+     when it is in; null if it failed.
+   Returns metres, undefined (on its way) or null (nothing). */
+const HV=new Map();let HVT=0,HVK="",LASTPM=null;
+try{addEventListener("pointermove",e=>{if(!e.isTrusted)return;LASTPM={t:e.target,x:e.clientX,y:e.clientY}},{capture:true,passive:true})}catch(e){}
+const rehover=()=>{const m=LASTPM;if(!m||!m.t||!m.t.isConnected)return;try{m.t.dispatchEvent(new PointerEvent("pointermove",{bubbles:true,cancelable:true,clientX:m.x,clientY:m.y,pointerType:"mouse",pointerId:1,isPrimary:true}))}catch(e){}};
+const fromP=(ll,land)=>{if(!P||!P.H)return null;const i=Math.floor((((ll[0]-P.bb[0])%360+360)%360)/P.bb[2]*P.nx),j=Math.floor((P.bb[1]-ll[1])/P.bb[3]*P.ny);if(i<0||j<0||i>=P.nx||j>=P.ny)return null;
+ const k=j*P.nx+i,h=P.H[k];if(!isFinite(h))return null;if(land&&P.L&&P.L[k]!==1&&h<=0)return null;return h};
+window.gfElevHeight=function(ll,land){if(iceZone(ll[0],ll[1])){/* on the ice sheets, the top of the ice from the last close-up worked out (NOAA), if it covers the point */
+  if(!P||!P.noaa)return null;const h=fromP(ll,false);return h==null?null:Math.round(h)}
+ const hp=fromP(ll,!!land);if(hp!=null)return hp;
+ const z=land?12:10,n=2**z,la=Math.max(-85,Math.min(85,ll[1]))*Math.PI/180,px=(((ll[0]+180)/360)%1+1)%1*n*256,py=(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n*256,tx=Math.floor(px/256),ty=Math.floor(py/256),k=z+"/"+tx+"/"+ty;
+ if(!HV.has(k)){if(HVK!==k){HVK=k;clearTimeout(HVT);HVT=setTimeout(()=>{if(HV.has(k))return;HV.set(k,undefined);mainEng().tile(k).then(h=>{HV.set(k,h||null);while(HV.size>40)HV.delete(HV.keys().next().value);HVK="";rehover()})},150)}return undefined}
+ const T=HV.get(k);if(T===undefined)return undefined;if(!T)return null;const x=Math.min(255,Math.floor(px-tx*256)),y=Math.min(255,Math.floor(py-ty*256));let h=T[y*256+x];
+ /* land narrower than a pixel (an atoll's rim) can come out at about sea level: the highest pixel close by */
+ if(land&&h>-1&&h<1)for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<256&&Y<256&&T[Y*256+X]>h)h=T[Y*256+X]}
+ return h};
 const iceZone=(lo,la)=>la<-60||la>84||(lo>-75&&lo<-10&&la>59&&!(lo>-25&&lo<-13&&la>63&&la<67.5));
 /* In steps, not a slow blur-to-sharp: once the picture (about 11.4 pixels a degree) is magnified, the close-up for the view
    comes in with a quick fade, first a quick half-sharp one (stage 0), then in one swap one about a device pixel a cell
