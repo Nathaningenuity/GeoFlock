@@ -113,7 +113,7 @@ function reach(R){const b=(R.keys[0]&&EXT.get(R.keys[0]))||R.bb;return Math.max(
 function major(){if(MAJ)return MAJ;MAJ=new Set();try{(ALLMAPS_RIVERS||[]).forEach(([n])=>{if(!/^[A-Z]{2}[-\\/]/.test(n)){MAJ.add(rkey(n));MAJN.set(rkey(n),n)}})}catch(e){}
  [["amazonas","amazon"],["yellow","huang"],["ayeyarwady","irrawaddy"],["yenisey","yenisei"],["selenge","selenga"],["severnaya dvina","northern dvina"],["xi","xi"],["st lawrence","saint lawrence"],["parana","parana"]].forEach(([a,b])=>{if(MAJ.has(a)){MAJ.add(b);MAJN.set(b,MAJN.get(a))}});MAJ.delete("");return MAJ}
 /* a river with no name (or a local one) that runs along one of the map's own big rivers is that river */
-let CO=null;function coarse(){if(CO)return CO;CO=[];try{globeOverlays().rivers.forEach(Rv=>Rv.coordinates.forEach(l=>{for(let i=1;i<l.length;i++)CO.push([l[i-1][0],l[i-1][1],l[i][0],l[i][1],Rv.n])}))}catch(e){}return CO}
+let CO=null;function coarse(){if(CO)return CO;CO=[];try{globeOverlays().rivers.forEach(Rv=>(Rv._gfBase||Rv.coordinates).forEach(l=>{for(let i=1;i<l.length;i++)CO.push([l[i-1][0],l[i-1][1],l[i][0],l[i][1],Rv.n])}))}catch(e){}return CO}
 function nearCoarse(R){let best=null;R.ls.forEach(l=>{if(!best||l.length>best.length)best=l});if(!best||best.length<9)return false;const n=best.length/3;let hits=0;
  [.25,.5,.75].forEach(f=>{const i=Math.floor(n*f)*3,x=best[i],y=best[i+1],c=Math.cos(y*Math.PI/180);let d=1e9,dn=null;for(const q of coarse()){if(Math.abs(q[1]-y)>1||Math.abs(q[0]-x)>2)continue;const vx=(q[2]-q[0])*c,vy=q[3]-q[1],px=(x-q[0])*c,py=y-q[1],L2=vx*vx+vy*vy||1e-9;let u=(px*vx+py*vy)/L2;u=Math.max(0,Math.min(1,u));const dd=Math.hypot(px-u*vx,py-u*vy);if(dd<d){d=dd;dn=q[4]}}if(d<.2){hits++;R.cn=dn}});return hits>=2}
 /* a branch of one of the map's big rivers (the Nile's Damietta and Rosetta branches, a delta's arms) starts or ends on that river:
@@ -121,10 +121,15 @@ function nearCoarse(R){let best=null;R.ls.forEach(l=>{if(!best||l.length>best.le
 function branchOf(R){const n=RALIAS[R.name]||R.name||"";if(!/\b(branch|arm)\b/i.test(n))return false;
  for(const l of R.ls){if(l.length<6)continue;for(const i of [0,l.length-3]){const x=l[i],y=l[i+1],c=Math.cos(y*Math.PI/180);for(const q of coarse()){if(Math.abs(q[1]-y)>.3||Math.abs(q[0]-x)>.4)continue;
   const vx=(q[2]-q[0])*c,vy=q[3]-q[1],px=(x-q[0])*c,py=y-q[1],L2=vx*vx+vy*vy||1e-9;let u=(px*vx+py*vy)/L2;u=Math.max(0,Math.min(1,u));if(Math.hypot(px-u*vx,py-u*vy)<.06){R.cn=q[4];return true}}}}return false}
-function tier(R){if(R.cls&&R.cls!=="river")return R.cls==="canal"?"minor":"stream";const M=major();{const k=R.keys.find(k=>M.has(k));if(k){R.cn=MAJN.get(k)||null;return"major"}}if(nearCoarse(R)){R.keys.forEach(k=>M.add(k));return"major"}if(branchOf(R))return"major";if(R.lowz||R.keys.some(k=>MED.has(k)))return"medium";return"minor"}
+function tier(R){if(R.cls&&R.cls!=="river")return R.cls==="canal"?"minor":"stream";const M=major();{const k=R.keys.find(k=>M.has(k));if(k){R.cn=MAJN.get(k)||null;return"major"}}if(nearCoarse(R)){R.keys.forEach(k=>M.add(k));return"major"}if(branchOf(R)){R._br=1;return"major"}if(R.lowz||R.keys.some(k=>MED.has(k)))return"medium";return"minor"}
 /* which of the map's own big rivers the tiles on show already hold (drawn sharp): those are not drawn from the rough built-in line,
    and so must not answer the pointer from it either */
-function coarseHave(s){if(s._have)return s._have;const have=new Set();s.tiles.forEach(t=>{if(t.d)t.d.rivers.forEach(R=>{if((R._t||(R._t=tier(R)))==="major"&&R.cn)have.add(R.cn)})});return(s._have=have)}
+/* the first detail level (5) holds only rough lines for the big rivers: while it is on show, the big rivers are drawn (and hovered)
+   from the sharper Natural Earth 1:10m lines (geoflock-riversharp.js) instead, as before the tiles came in; a delta branch
+   the tiles hold as the river's (the Nile's Damietta and Rosetta branches) stays the tiles' own */
+const NEZ=5,EMPTYH=new Set();const neBand=s=>s.tz<=NEZ&&!!(window.gfRiverSharp&&gfRiverSharp.ready());
+const neSkip=(s,R)=>R._t==="major"&&!R._br&&!!R.cn&&neBand(s)&&gfRiverSharp.has(R.cn);
+function coarseHave(s){if(neBand(s))return EMPTYH;if(s._have)return s._have;const have=new Set();s.tiles.forEach(t=>{if(t.d)t.d.rivers.forEach(R=>{if((R._t||(R._t=tier(R)))==="major"&&R.cn)have.add(R.cn)})});return(s._have=have)}
 /* is the map's own (rough) line of this river drawn now? Only while the tiles are coarse (level 8 or less), and only for a big river they leave out */
 function coarseRiverDrawn(s,n){return s.z<=8&&!!n&&!/^[A-Z]{2}[-\\/]/.test(n)&&!coarseHave(s).has(n)}
 function inRings(rs,p){let c=false;for(const r of rs){for(let i=0,j=r.length-3;i<r.length;j=i,i+=3){const xi=r[i],yi=r[i+1],xj=r[j],yj=r[j+1];if((yi>p[1])!==(yj>p[1])&&p[0]<(xj-xi)*(p[1]-yi)/(yj-yi)+xi)c=!c}}return c}
@@ -330,7 +335,7 @@ function putSt(c,o){ST2D.forEach(k=>{try{if(k in o&&c[k]!==o[k])c[k]=o[k]}catch(
 function lkey(g,ctx,I){try{if(g._flat||!g.gl||g._gfProj||!I.drewRaster||typeof Path2D==="undefined")return null;const T=ctx.getTransform(),cv=ctx.canvas;
   return[g._dstk,g.rot.join(","),g.zoom,g.roll?g.roll():0,cv.width,cv.height,T.a,T.b,T.c,T.d,T.e,T.f,I.texKey,JSON.stringify(I.ov||{}),I.ocean,g.cfg.borders?g.cfg.borders():1,
    window.gfLakeColor&&gfLakeColor(),window.gfRiverColor&&gfRiverColor(),window.gfShallowSea&&gfShallowSea(),window._gfSeaC,window.gfRiverLate?gfRiverLate(g):1,
-   typeof gfMS==="function"?gfMS().style:"",typeof allMapsColorMode!=="undefined"?allMapsColorMode:"",DV,JSON.stringify(getSt(ctx))].join("|")}catch(e){return null}}
+   typeof gfMS==="function"?gfMS().style:"",typeof allMapsColorMode!=="undefined"?allMapsColorMode:"",DV,window._gfRivV||0,JSON.stringify(getSt(ctx))].join("|")}catch(e){return null}}
 function blit(ctx,cv){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";ctx.shadowColor="rgba(0,0,0,0)";ctx.filter="none";ctx.drawImage(cv,0,0);ctx.restore()}
 function draw(g,ctx,I){const s=on(g);if(!s)return;
  /* (while the view moves nothing can be reused, so the layer is not used: drawn straight on, without the extra copy) */
@@ -447,7 +452,7 @@ function draw1(g,ctx,I,s){JUMP=g._gfProj?g.size().w*.25:Infinity;const pj=projec
   /* major rivers bold from the start; every other river fades in at its own zoom, by how far it reaches (long ones first,
      short ones later), so they do not all appear at once; small rivers and streams later still and thinner */
   ctx.strokeStyle=RC;const B=new Map();
-  each(d=>d.rivers.forEach(R=>{const t=R._t||(R._t=tier(R));let w,a;
+  each(d=>d.rivers.forEach(R=>{const t=R._t||(R._t=tier(R));let w,a;if(neSkip(s,R))return;
    if(t==="major"){w=Math.min(1.8,.55+.07*z);a=rivA}
    else{let za=18*Math.pow(4/reach(R),.7);if(t==="minor")za=Math.max(za,55);if(t==="stream")za=Math.max(za,110);
     a=Math.min(t==="medium"?.85:.7,Math.max(0,(z-za)/za));if(a<.04)return;w=Math.min(t==="medium"?1.1:.8,.3+.25*Math.log2(1+z/za))}
@@ -532,7 +537,7 @@ function waterHit(g,ll,cx,cy,ov,base){const s=on(g);if(!s)return null;const out=
    T2.forEach(t=>{t.d.lakes.forEach(Q=>{if(same(Q))shore(Q.rings)});if(K._big)bigLakes(t.d).forEach(Q=>{if(Q===K||(K.n&&Q.n===K.n))shore(Q.rings)})});
    out.water=name;out.lake={type:"MultiPolygon",coordinates:co,n:out.water,dry:!!K.int,sea:sj/* (drawn as sea: the hover outlines it only) */,edge:{type:"MultiLineString",coordinates:ed}};/* (dry: often dry, drawn faint on the map, so faint when hovered too) */return out}}
  if(ov.rivers&&allMapsColorMode!=="satellite"){const pj=projector(g),rc=g.canvas.getBoundingClientRect(),mx=cx-rc.left,my=cy-rc.top;let best=6,hit=null;const pad=.5;
-  s.tiles.forEach(t=>{if(!t.d)return;t.d.rivers.forEach(R=>{if(ll[0]<R.bb[0]-pad||ll[0]>R.bb[2]+pad||ll[1]<R.bb[1]-pad||ll[1]>R.bb[3]+pad)return;R.ls.forEach(l=>{let a=null;for(let i=0;i<l.length;i+=3){const b=pj(l[i],l[i+1]);if(a&&b){const vx=b[0]-a[0],vy=b[1]-a[1],L2=vx*vx+vy*vy||1;let u=((mx-a[0])*vx+(my-a[1])*vy)/L2;u=Math.max(0,Math.min(1,u));const d=Math.hypot(a[0]+u*vx-mx,a[1]+u*vy-my);if(d<best&&R.name&&(t=>t==="major"||t!=="stream"&&g.zoom/(window.gfRiverLate?gfRiverLate(g):1)>18*Math.pow(4/reach(R),.7)*1.25&&(t==="medium"||g.zoom/(window.gfRiverLate?gfRiverLate(g):1)>60))(R._t||(R._t=tier(R)))){best=d;hit=R}}a=b}})})});
+  s.tiles.forEach(t=>{if(!t.d)return;t.d.rivers.forEach(R=>{if(ll[0]<R.bb[0]-pad||ll[0]>R.bb[2]+pad||ll[1]<R.bb[1]-pad||ll[1]>R.bb[3]+pad)return;R.ls.forEach(l=>{let a=null;for(let i=0;i<l.length;i+=3){const b=pj(l[i],l[i+1]);if(a&&b){const vx=b[0]-a[0],vy=b[1]-a[1],L2=vx*vx+vy*vy||1;let u=((mx-a[0])*vx+(my-a[1])*vy)/L2;u=Math.max(0,Math.min(1,u));const d=Math.hypot(a[0]+u*vx-mx,a[1]+u*vy-my);if(d<best&&R.name&&!neSkip(s,R)&&(t=>t==="major"||t!=="stream"&&g.zoom/(window.gfRiverLate?gfRiverLate(g):1)>18*Math.pow(4/reach(R),.7)*1.25&&(t==="medium"||g.zoom/(window.gfRiverLate?gfRiverLate(g):1)>60))(R._t||(R._t=tier(R)))){best=d;hit=R}}a=b}})})});
   if(hit){const co=[];s.tiles.forEach(t=>{if(!t.d)return;t.d.rivers.forEach(R=>{if(R===hit||(hit.name&&(R.name===hit.name||(R.name&&rdisp(R)===rdisp(hit)))))R.ls.forEach(l=>{const c=[];for(let i=0;i<l.length;i+=3)c.push([l[i],l[i+1]]);co.push(c)})})});
    out.water=riverLabel(hit);out.river={type:"MultiLineString",coordinates:joinedPart(co,ll,6),n:out.water};return out}}
  return null}
