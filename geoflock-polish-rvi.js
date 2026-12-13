@@ -210,8 +210,10 @@ const FLARE={tour:"night",title:"Not every light is a city",
    The India–Pakistan border is about 3,300 km long and most of it is fenced and floodlit (Wikipedia, "India–Pakistan
    border"). The line drawn here is the border of the map's own country shapes, south of the Kashmir Line of Control. */
 const BORDER={tour:"night",title:"A border you can see from space",
- tip:"Where is the border? Press the button, then tap the map where you think it runs. Then compare with the real line.",
- card:()=>'<div class="rvi-row rvi-btns"><button type="button" class="rvi-btn rvi-arm">👆 Tap the map to guess</button><button type="button" class="rvi-btn rvi-show">Show the border</button></div>',
+ /* guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (geoflock-tourplay.js): then no "tap the map to
+    guess" button, only the real line */
+ get tip(){return window.GF_TOUR_GUESSES!==true?"Where is the border? Show the drawn line, then hide it and look for the same line in the lights.":"Where is the border? Press the button, then tap the map where you think it runs. Then compare with the real line."},
+ card:()=>'<div class="rvi-row rvi-btns">'+(window.GF_TOUR_GUESSES!==true?"":'<button type="button" class="rvi-btn rvi-arm">👆 Tap the map to guess</button>')+'<button type="button" class="rvi-btn rvi-show">Show the border</button></div>',
  init(L){L.line=null;L.guess=null;L.arm=false;L.show=false;
   try{const F=c=>projFeatures().find(f=>String(f.properties.c).toLowerCase()===c);const pk=F("pk"),ind=F("in");const rings=g=>g.type==="Polygon"?g.coordinates:[].concat(...g.coordinates);
    const I=[].concat(...rings(ind.geometry));let best=[];rings(pk.geometry).forEach(r=>{let cur=[];r.forEach(p=>{let ok=false;if(p[0]>=68.5&&p[1]<=33)for(const q of I){if(Math.abs(p[0]-q[0])<.08&&Math.abs(p[1]-q[1])<.08){ok=true;break}}
@@ -222,17 +224,17 @@ const BORDER={tour:"night",title:"A border you can see from space",
   L.cat.addEventListener("click",e=>{try{const G=g(),cr=G.canvas.getBoundingClientRect(),ll=G.projection().invert([e.clientX-cr.left,e.clientY-cr.top]);if(ll&&isFinite(ll[0])){L.guess=ll;L.show=true}}catch(err){}L.arm=false;L._said="";L.dirty=1;e.stopPropagation()});
   L.esc=e=>{if(e.key==="Escape"&&L.arm){L.arm=false;L.dirty=1}};addEventListener("keydown",L.esc)},
  off(L){removeEventListener("keydown",L.esc)},
- wire(L){const c=L.card;c.querySelector(".rvi-arm").onclick=()=>{L.arm=!L.arm;L._said="";L.dirty=1};c.querySelector(".rvi-show").onclick=()=>{L.show=!L.show;L.arm=false;L._said="";L.dirty=1}},
+ wire(L){const c=L.card,am=c.querySelector(".rvi-arm");if(am)am.onclick=()=>{L.arm=!L.arm;L._said="";L.dirty=1};c.querySelector(".rvi-show").onclick=()=>{L.show=!L.show;L.arm=false;L._said="";L.dirty=1}},
  dist(L){if(!L.line||!L.guess)return null;let m=1e9;for(let i=1;i<L.line.length;i++){const a=L.line[i-1],b=L.line[i];for(let t=0;t<=1;t+=.25){const p=d3.geoInterpolate(a,b)(t);m=Math.min(m,d3.geoDistance(L.guess,p))}}return m*6371},
  draw(L){L.cat.style.display=L.arm?"block":"none";L.bl.setAttribute("d",L.show&&L.line?geoD({type:"LineString",coordinates:L.line}):"");
   const q=L.guess?proj(L,L.guess):null;if(q){L.gd.style.display="";L.gd.setAttribute("cx",q[0].toFixed(1));L.gd.setAttribute("cy",q[1].toFixed(1))}else L.gd.style.display="none";
   const km=this.dist(L);putTag(L,L.gt,q&&km!=null?proj(L,L.guess,1):null,km==null?null:km<25?"Spot on!":fmt(km)+" km off",-14);
   putTag(L,L.bt,L.show&&L.line?proj(L,L.line[Math.floor(L.line.length*.62)],1):null,"The border on the map",10);
-  if(L.card){const a=L.card.querySelector(".rvi-arm"),s=L.card.querySelector(".rvi-show");a.classList.toggle("rvi-on",L.arm);a.textContent=L.arm?"✕ Cancel":(L.guess?"👆 Guess again":"👆 Tap the map to guess");s.textContent=L.show?"Hide the drawn line":"Show the border"}
+  if(L.card){const a=L.card.querySelector(".rvi-arm"),s=L.card.querySelector(".rvi-show");if(a){a.classList.toggle("rvi-on",L.arm);a.textContent=L.arm?"✕ Cancel":(L.guess?"👆 Guess again":"👆 Tap the map to guess")}s.textContent=L.show?"Hide the drawn line":"Show the border"}
   if(L.arm)say(L,"Tap where the border runs","Look for a thin orange thread in the dark desert, between the lights of Pakistan’s Indus valley (west) and India’s towns (east).");
   else if(km!=null&&L.show)say(L,km<25?"Found it: "+fmt(km)+" km away":"The border is "+fmt(km)+" km from your tap","Now hide the drawn line and look closely where it was: the faint orange thread is the floodlit fence itself. Zoom in with the + button to see it better.");
   else if(L.show)say(L,"The border on the map","Hide it again and look for the same line in the lights alone: in the desert, the floodlights are the only lights there are.");
-  else say(L,"A line drawn by floodlights","Can you find it without help? Press the button, then tap the map.")}};
+  else say(L,"A line drawn by floodlights",window.GF_TOUR_GUESSES!==true?"Press Show the border to see where it runs.":"Can you find it without help? Press the button, then tap the map.")}};
 
 
 /* ============================================================ D. You can't see the Great Wall from space: draw it true to size
@@ -259,15 +261,17 @@ const WALL={tour:"space",title:"You can’t see the Great Wall from space",
    The Aral Sea covered about 68,000 km² in 1960; by 2007 it had shrunk to about 10% of that and split into four lakes
    (Wikipedia, "Aral Sea"). */
 const ARAL={tour:"space",title:"A sea that shrank",cardOnly:1,
- tip:"The Aral Sea covered 68,000 km² in 1960. How much of it was left by 2007? Guess, then reveal.",
- card:()=>'<div class="rvi-row"><input type="range" class="rvi-range rvi-gs" min="0" max="100" step="1" value="60" aria-label="Your guess, per cent"><button type="button" class="rvi-btn rvi-rev" style="flex:0 0 auto">Reveal</button></div><div class="rvi-aral"></div>',
- init(L){L.g=60;L.shown=false},
- wire(L){const c=L.card;c.querySelector(".rvi-gs").addEventListener("input",e=>{L.g=+e.target.value;L.dirty=1;L._said=""});c.querySelector(".rvi-rev").onclick=()=>{L.shown=true;L._said="";L.dirty=1}},
+ /* guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (geoflock-tourplay.js): then no slider, the 2007
+    lake is shown at once */
+ get tip(){return window.GF_TOUR_GUESSES!==true?"The Aral Sea covered 68,000 km² in 1960. By 2007 only about a tenth of it was left.":"The Aral Sea covered 68,000 km² in 1960. How much of it was left by 2007? Guess, then reveal."},
+ card:()=>(window.GF_TOUR_GUESSES!==true?"":'<div class="rvi-row"><input type="range" class="rvi-range rvi-gs" min="0" max="100" step="1" value="60" aria-label="Your guess, per cent"><button type="button" class="rvi-btn rvi-rev" style="flex:0 0 auto">Reveal</button></div>')+'<div class="rvi-aral"></div>',
+ init(L){L.g=60;L.shown=false;L.noG=window.GF_TOUR_GUESSES!==true;if(L.noG)L.shown=true},
+ wire(L){const c=L.card;if(L.noG)return;c.querySelector(".rvi-gs").addEventListener("input",e=>{L.g=+e.target.value;L.dirty=1;L._said=""});c.querySelector(".rvi-rev").onclick=()=>{L.shown=true;L._said="";L.dirty=1}},
  draw(L){const c=L.card;if(!c)return;const sq=p=>(Math.sqrt(p/100)*100).toFixed(1);
   /* two squares drawn to scale by area: 1960, and the guess or the 2007 lake */
-  setHTML(c.querySelector(".rvi-aral"),'<div class="rvi-sq"><div class="rvi-sq60"><span>1960</span></div><div class="rvi-sqg" style="width:'+sq(L.g)+'%;height:'+sq(L.g)+'%"><span>you</span></div>'+(L.shown?'<div class="rvi-sq07" style="width:'+sq(10)+'%;height:'+sq(10)+'%"></div>':"")+'</div><div class="rvi-sqk"><b>Your guess: '+L.g+'%</b> ≈ '+fmt(680*L.g)+' km²'+(L.shown?'<br><b style="color:#1f8a4c">2007: about 10%</b> ≈ 6,800 km², in four pieces':"")+"</div>");
+  setHTML(c.querySelector(".rvi-aral"),'<div class="rvi-sq"><div class="rvi-sq60"><span>1960</span></div>'+(L.noG?"":'<div class="rvi-sqg" style="width:'+sq(L.g)+'%;height:'+sq(L.g)+'%"><span>you</span></div>')+(L.shown?'<div class="rvi-sq07" style="width:'+sq(10)+'%;height:'+sq(10)+'%"></div>':"")+'</div><div class="rvi-sqk">'+(L.noG?"":'<b>Your guess: '+L.g+'%</b> ≈ '+fmt(680*L.g)+' km²')+(L.shown?(L.noG?"":'<br>')+'<b style="color:#1f8a4c">2007: about 10%</b> ≈ 6,800 km², in four pieces':"")+"</div>");
   const b=c.querySelector(".rvi-rev");if(b)b.disabled=L.shown;
-  if(L.shown){const d=Math.abs(L.g-10);say(L,d<=5?"Very close: about a tenth was left":L.g>10?"Even less than you guessed: about a tenth":"A little more than you guessed: about a tenth","In under fifty years a lake about the size of Sri Lanka shrank to a tenth of its area and broke into four. The fishing towns were left tens of kilometres from the water, and dust from the dry seabed now blows over the farms around it.")}
+  if(L.shown){const d=Math.abs(L.g-10);say(L,L.noG?"About a tenth was left":d<=5?"Very close: about a tenth was left":L.g>10?"Even less than you guessed: about a tenth":"A little more than you guessed: about a tenth","In under fifty years a lake about the size of Sri Lanka shrank to a tenth of its area and broke into four. The fishing towns were left tens of kilometres from the water, and dust from the dry seabed now blows over the farms around it.")}
   else say(L,"Slide to guess","The orange line on the map is the 1960 shore. The squares are drawn to scale by area.")}};
 
 /* ============================================================ F. Dust that feeds the Amazon: run a year of dust

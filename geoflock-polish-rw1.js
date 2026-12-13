@@ -142,7 +142,7 @@ FIX.bsilkroads={
   "The road of wheat":S=>{DROPPH(S,/^Ukraine’s steppe/);VIEW(S,[47.4,44,3])},
   /* Kabul and the Bamyan photo lay under the map key; "Iran", "Iraq" and "Afghanistan" labels on long leaders (the map names
      them, and shades them); Kabul's label, which ran to the map key, shortened. The share of the world's oil through Hormuz moves into the stop's guess (it is revealed there) */
-  "1979 and after":S=>{DROP(S,/^(Iran|Iraq|Afghanistan)$/);RENAME(S,/^Kabul: Soviet invasion/,"Kabul: Soviet invasion, 1979");RE(S,"more"," About a fifth of the world’s oil passes through the Strait of Hormuz.","");VIEW(S,[72,30,2.1])},
+  "1979 and after":S=>{DROP(S,/^(Iran|Iraq|Afghanistan)$/);RENAME(S,/^Kabul: Soviet invasion/,"Kabul: Soviet invasion, 1979");window.GF_TOUR_GUESSES===true&&RE(S,"more"," About a fifth of the world’s oil passes through the Strait of Hormuz.","");VIEW(S,[72,30,2.1])},
   /* the Duisburg label hung over the map's switches, Piraeus's was pushed onto Iran and the Malacca photo lay at the bottom
      edge over the toolkit: framed Duisburg to Chongqing; the Malacca photo and the "China" label (the map shades it) go */
   "The new Silk Roads":S=>{DROP(S,/^China$/);DROPPH(S,/^Ships in the Malacca/);VIEW(S,[59.5,42.3,1])}
@@ -185,7 +185,7 @@ FIX.bflat={
   "The unflat world":S=>VIEW(S,[52.5,18,1.2]),
   /* Barcelona lay under the map key: framed on the Atlantic, Toronto to Barcelona. The phone-call share moves into the
      stop's guess (revealed there) */
-  "Is the world really flat?":S=>{RE(S,"stat","found that only about 2% of phone-call minutes were international","asked how much of what we do really crosses borders: guess below");VIEW(S,[-35,46,1.3])}
+  "Is the world really flat?":S=>{window.GF_TOUR_GUESSES===true&&RE(S,"stat","found that only about 2% of phone-call minutes were international","asked how much of what we do really crosses borders: guess below");VIEW(S,[-35,46,1.3])}
 };
 
 FIX.bspiky={
@@ -265,7 +265,7 @@ FIX.bbeagle={
   "Australia: a strange continent":S=>DROP(S,/^Australia$/),
   /* the Bikini photo lay on the zoom buttons: framed wider, Cocos to Enewetak; the
      coral's depth at Enewetak moves into the stop's guess (it is revealed there) */
-  "Coral atolls: Cocos (Keeling)":S=>{DROPPH(S,/^Bikini/);RE(S,"more","drilled into Enewetak atoll and hit volcanic rock under more than a kilometre of coral: Darwin was right.","drilled into Enewetak atoll to test Darwin’s idea: if he was right, they would find old coral all the way down to the sunken volcano.");VIEW(S,[134,-4,1.1])},
+  "Coral atolls: Cocos (Keeling)":S=>{DROPPH(S,/^Bikini/);window.GF_TOUR_GUESSES===true&&RE(S,"more","drilled into Enewetak atoll and hit volcanic rock under more than a kilometre of coral: Darwin was right.","drilled into Enewetak atoll to test Darwin’s idea: if he was right, they would find old coral all the way down to the sunken volcano.");VIEW(S,[134,-4,1.1])},
   /* the Mauritius photo lay by the map key and Falmouth's label at the top: framed east and a little wider; the Mauritius
      photo, still by the key, goes (its label comes back in its place) */
   "Home by the Cape":S=>{DROPPH(S,/^Mauritius/);ADDPIN(S,[[57.5,-20.16],"Mauritius","point"]);VIEW(S,[30,4,1])},
@@ -392,7 +392,7 @@ function TURNER(cfg){return{tours:cfg.tours,title:cfg.title,globe:!!cfg.mark,tur
    cfg: {tours, title, tip, min, max, step, start, fmt(v) → text, answer, close (how near counts as "close"), after → text} */
 /* (cfg.vals: the slider steps through these values instead of min..max; the answer is one of them, and "close" counts
    steps) */
-function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
+function GUESS0(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
  return{tours:cfg.tours,title:cfg.title,globe:false,tip:cfg.tip,
  card(L){return'<div class="rw1-gq"><input type="range" class="rw1-rng" min="'+(VS?0:cfg.min)+'" max="'+(VS?VS.length-1:cfg.max)+'" step="'+(VS?1:cfg.step)+'" value="'+cfg.start+'" aria-label="Your guess"><b class="rw1-gv"></b></div>'+
   '<div class="rw1-btns"><button type="button" class="rw1-btn rw1-chk">Check my guess</button><button type="button" class="rw1-btn rw1-again" hidden>Guess again</button></div>'},
@@ -405,6 +405,13 @@ function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.ans
   c.querySelector(".rw1-chk").hidden=!!L.done;c.querySelector(".rw1-again").hidden=!L.done;
   if(L.done){r.value=AI;const off=Math.abs(L.v-AI);say(L,(off<=cfg.close?"Close! ":"")+"You said "+cfg.fmt(val(L.v))+"; it was "+cfg.fmt(cfg.answer),cfg.after)}
   else{r.value=L.v;say(L,"","Drag to your guess, then check it.")}}}}
+/* Guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (the switch is in geoflock-tourplay.js): the box
+   then gives the question and its answer as plain text, with no slider to drag first. */
+function GUESS(cfg){const G=GUESS0(cfg),on=()=>window.GF_TOUR_GUESSES===true,
+ q=String(cfg.tip||"").replace(/^Guess first:\s*/,"").replace(/,? do you think/,""),Q=q.charAt(0).toUpperCase()+q.slice(1);
+ const D=Object.assign({},G,{card(L){return on()?G.card(L):""},wire(L){if(on())return G.wire.call(this,L);say(L,esc(Q),cfg.after)},render(L){if(on())return G.render.call(this,L)}});
+ delete D.tip;Object.defineProperty(D,"tip",{enumerable:true,get:()=>on()?cfg.tip:""});return D}
+
 /* ---------------- which side? one item at a time, tap a box ----------------
    cfg: {tours, title, tip, bins:[names], items:[[text, bin index, why]], after(nRight, N) → text, and optionally
    turn:[[lon,lat,zoom] per box] and where:[text per box]: each answer turns the globe to its box's place; with

@@ -156,7 +156,7 @@ FIX.hasia={
   /* the Badaling photo hung at the globe's edge over the zoom buttons and a "China" label on a long leader at its bottom
      edge (the map names the empire): framed a little east, the label goes. The stat's figure moves into the stop's
      guess (revealed there) */
-  "The emperor’s clay army":S=>{DROP(S,/^China$/);VIEW(S,[118,38,2.63]);RE(S,"stat","was buried with about 8,000 life-size clay soldiers","was buried with an army of life-size clay soldiers: guess below how many")},
+  "The emperor’s clay army":S=>{DROP(S,/^China$/);VIEW(S,[118,38,2.63]);window.GF_TOUR_GUESSES===true&&RE(S,"stat","was buried with about 8,000 life-size clay soldiers","was buried with an army of life-size clay soldiers: guess below how many")},
   /* the Harappa and Mohenjo-daro photos hung at the globe's right edge, under the map buttons: framed further east */
   "The first cities":S=>VIEW(S,[66,28,1.6]),
   /* Nara, where the arrows end, was at the globe's edge under the map key: framed further east */
@@ -422,7 +422,7 @@ function TURNER(cfg){return{tours:cfg.tours,title:cfg.title,globe:!!cfg.mark,tur
    cfg: {tours, title, tip, min, max, step, start, fmt(v) → text, answer, close (how near counts as "close"), after → text} */
 /* (cfg.vals: the slider steps through these values instead of min..max; the answer is one of them, and "close" counts
    steps) */
-function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
+function GUESS0(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
  return{tours:cfg.tours,title:cfg.title,globe:false,tip:cfg.tip,
  card(L){return'<div class="rw6-gq"><input type="range" class="rw6-rng" min="'+(VS?0:cfg.min)+'" max="'+(VS?VS.length-1:cfg.max)+'" step="'+(VS?1:cfg.step)+'" value="'+cfg.start+'" aria-label="Your guess"><b class="rw6-gv"></b></div>'+
   '<div class="rw6-btns"><button type="button" class="rw6-btn rw6-chk">Check my guess</button><button type="button" class="rw6-btn rw6-again" hidden>Guess again</button></div>'},
@@ -435,6 +435,13 @@ function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.ans
   c.querySelector(".rw6-chk").hidden=!!L.done;c.querySelector(".rw6-again").hidden=!L.done;
   if(L.done){r.value=AI;const off=Math.abs(L.v-AI);say(L,(off<=cfg.close?"Close! ":"")+"You said "+cfg.fmt(val(L.v))+"; it was "+cfg.fmt(cfg.answer),cfg.after)}
   else{r.value=L.v;say(L,"","Drag to your guess, then check it.")}}}}
+/* Guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (the switch is in geoflock-tourplay.js): the box
+   then gives the question and its answer as plain text, with no slider to drag first. */
+function GUESS(cfg){const G=GUESS0(cfg),on=()=>window.GF_TOUR_GUESSES===true,
+ q=String(cfg.tip||"").replace(/^Guess first:\s*/,"").replace(/,? do you think/,""),Q=q.charAt(0).toUpperCase()+q.slice(1);
+ const D=Object.assign({},G,{card(L){return on()?G.card(L):""},wire(L){if(on())return G.wire.call(this,L);say(L,esc(Q),cfg.after)},render(L){if(on())return G.render.call(this,L)}});
+ delete D.tip;Object.defineProperty(D,"tip",{enumerable:true,get:()=>on()?cfg.tip:""});return D}
+
 /* ---------------- which side? one item at a time, tap a box ----------------
    cfg: {tours, title, tip, bins:[names], items:[[text, bin index, why]], after(nRight, N) → text, and optionally
    turn:[[lon,lat,zoom] per box] and where:[text per box]: each answer turns the globe to its box's place; with

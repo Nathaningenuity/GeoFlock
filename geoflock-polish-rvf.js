@@ -271,17 +271,19 @@ const RACE={tours:["migration"],title:"The great Atlantic crossing",globe:true,
    many live in New Zealand. */
 const NIUE_HOME=1681,NIUE_NZ=34944,NIUE_PCT=Math.round(NIUE_HOME/(NIUE_HOME+NIUE_NZ)*100);
 const NIUE={tours:["migration"],title:"Niue lives in Auckland",globe:false,
- tip:"Out of every 100 Niueans, how many live on Niue itself? Drag, then check.",
+ /* guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (geoflock-tourplay.js): then no slider, the real
+    share is shown at once */
+ get tip(){return window.GF_TOUR_GUESSES!==true?"Out of every 100 Niueans, how many live on Niue itself?":"Out of every 100 Niueans, how many live on Niue itself? Drag, then check."},
  card(L){return'<div class="rvf-dots" aria-hidden="true">'+Array.from({length:100},()=>"<i></i>").join("")+'</div>'+
-  '<div class="rvf-row"><input type="range" class="rvf-rng" min="0" max="100" step="1" value="50" aria-label="Niueans in 100 who live on Niue"><b class="rvf-val"></b></div>'+
+  (window.GF_TOUR_GUESSES!==true?'<div class="rvf-row"><b class="rvf-val"></b></div>':'<div class="rvf-row"><input type="range" class="rvf-rng" min="0" max="100" step="1" value="50" aria-label="Niueans in 100 who live on Niue"><b class="rvf-val"></b></div>')+
   '<div class="rvf-key"><span><i class="rvf-kh"></i>on Niue</span><span><i class="rvf-kn"></i>in New Zealand</span></div>'+
-  '<div class="rvf-btns"><button type="button" class="rvf-btn rvf-chk">Check</button></div>'},
- wire(L){const c=L.card,r=c.querySelector(".rvf-rng");L.v=50;L.done=false;r.oninput=()=>{if(L.done)return;L.v=+r.value;this.render(L)};
+  (window.GF_TOUR_GUESSES!==true?"":'<div class="rvf-btns"><button type="button" class="rvf-btn rvf-chk">Check</button></div>')},
+ wire(L){if(window.GF_TOUR_GUESSES!==true){L.v=NIUE_PCT;L.done=true;L.noG=1;this.render(L);return}L.noG=0;const c=L.card,r=c.querySelector(".rvf-rng");L.v=50;L.done=false;r.oninput=()=>{if(L.done)return;L.v=+r.value;this.render(L)};
   c.querySelector(".rvf-chk").onclick=()=>{if(L.done){L.done=false;c.querySelector(".rvf-chk").textContent="Check";this.render(L);return}L.done=true;c.querySelector(".rvf-chk").textContent="Try again";this.render(L)};this.render(L)},
- render(L){const c=L.card;if(!c)return;const v=L.done?NIUE_PCT:L.v;c.querySelector(".rvf-rng").value=v;c.querySelectorAll(".rvf-dots i").forEach((d,i)=>d.className=i<v?"rvf-h":"");
+ render(L){const c=L.card;if(!c)return;const v=L.done?NIUE_PCT:L.v,rg=c.querySelector(".rvf-rng");if(rg)rg.value=v;c.querySelectorAll(".rvf-dots i").forEach((d,i)=>d.className=i<v?"rvf-h":"");
   c.querySelector(".rvf-val").textContent=(L.done?NIUE_PCT:L.v)+" in 100";
   if(!L.done)say(L,"","Each dot is one Niuean. Orange ones live on the island.");
-  else{const off=Math.abs(L.v-NIUE_PCT);say(L,(off<=3?"Spot on! ":off<=15?"Close. ":"")+"Only about "+NIUE_PCT+" in 100","You guessed "+L.v+" (the slider now shows the real share). About "+fmt(NIUE_HOME)+" people live on Niue (2022 census), but "+fmt(NIUE_NZ)+" people in New Zealand are Niuean (2023 census): about 20 times as many.")}}};
+  else{const off=Math.abs(L.v-NIUE_PCT);say(L,(L.noG?"":off<=3?"Spot on! ":off<=15?"Close. ":"")+"Only about "+NIUE_PCT+" in 100",(L.noG?"":"You guessed "+L.v+" (the slider now shows the real share). ")+"About "+fmt(NIUE_HOME)+" people live on Niue (2022 census), but "+fmt(NIUE_NZ)+" people in New Zealand are Niuean (2023 census): about 20 times as many.")}}};
 
 /* ======================================================================== 4. Shorter than a jumbo jet
    Orville Wright's first flight, 17 December 1903: 12 seconds, 120 ft (36.6 m); the fourth flight that day, Wilbur's,
@@ -289,7 +291,9 @@ const NIUE={tours:["migration"],title:"Niue lives in Auckland",globe:false,
    wingspan 64.4 m (Boeing, 747-400 airport planning document). */
 const WRIGHT1=36.6,WRIGHT4=260,JUMBO=64.4,FMAX=100;
 const FLIGHT={tours:["inventions"],title:"Taking to the air",globe:false,
- tip:"How far did the first powered flight go? Drag the little plane along the jumbo jet’s wings.",
+ /* guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (geoflock-tourplay.js): then no slider, the
+    plane sits where the first flight landed */
+ get tip(){return window.GF_TOUR_GUESSES!==true?"How far did the first powered flight go? Less than a jumbo jet’s wingspan.":"How far did the first powered flight go? Drag the little plane along the jumbo jet’s wings."},
  card(L){const X=m=>(12+m/FMAX*272).toFixed(1);
   return'<svg class="rvf-jet" viewBox="0 0 300 120" role="img" aria-label="A jumbo jet seen from above, 64 m from wingtip to wingtip, with a scale in metres">'+
   '<path class="rvf-jb" d="M'+X(JUMBO/2-3)+' 8 L'+X(JUMBO/2+3)+' 8 L'+X(JUMBO/2+3)+' 46 L'+X(JUMBO)+' 64 L'+X(JUMBO)+' 70 L'+X(JUMBO/2+3)+' 62 L'+X(JUMBO/2+2)+' 92 L'+X(JUMBO/2+11)+' 100 L'+X(JUMBO/2+11)+' 104 L'+X(JUMBO/2)+' 100 L'+X(JUMBO/2-11)+' 104 L'+X(JUMBO/2-11)+' 100 L'+X(JUMBO/2-2)+' 92 L'+X(JUMBO/2-3)+' 62 L'+X(0)+' 70 L'+X(0)+' 64 L'+X(JUMBO/2-3)+' 46 Z"/>'+
@@ -298,14 +302,14 @@ const FLIGHT={tours:["inventions"],title:"Taking to the air",globe:false,
   '<line class="rvf-tk" x1="'+X(0)+'" x2="'+X(FMAX)+'" y1="110" y2="110"/>'+
   '<line class="rvf-fl rvf-real" x1="'+X(0)+'" x2="'+X(WRIGHT1)+'" y1="36" y2="36"/><line class="rvf-fl rvf-mine" x1="'+X(0)+'" y1="28" y2="28"/>'+
   '<text class="rvf-pl" y="31" text-anchor="middle">✈</text></svg>'+
-  '<div class="rvf-row"><input type="range" class="rvf-rng" min="0" max="'+FMAX+'" step="1" value="80" aria-label="Your guess, metres"><b class="rvf-val"></b></div>'+
-  '<div class="rvf-btns"><button type="button" class="rvf-btn rvf-chk">Land it here</button></div>'},
- wire(L){const c=L.card,r=c.querySelector(".rvf-rng");L.v=80;L.done=false;r.oninput=()=>{if(L.done)return;L.v=+r.value;this.render(L)};
+  (window.GF_TOUR_GUESSES!==true?"":'<div class="rvf-row"><input type="range" class="rvf-rng" min="0" max="'+FMAX+'" step="1" value="80" aria-label="Your guess, metres"><b class="rvf-val"></b></div>'+
+  '<div class="rvf-btns"><button type="button" class="rvf-btn rvf-chk">Land it here</button></div>')},
+ wire(L){if(window.GF_TOUR_GUESSES!==true){L.v=WRIGHT1;L.done=true;L.noG=1;this.render(L);return}L.noG=0;const c=L.card,r=c.querySelector(".rvf-rng");L.v=80;L.done=false;r.oninput=()=>{if(L.done)return;L.v=+r.value;this.render(L)};
   c.querySelector(".rvf-chk").onclick=()=>{L.done=!L.done;c.querySelector(".rvf-chk").textContent=L.done?"Try again":"Land it here";this.render(L)};this.render(L)},
  render(L){const c=L.card;if(!c)return;const X=m=>12+m/FMAX*272;const pl=c.querySelector(".rvf-pl");pl.setAttribute("x",X(L.v).toFixed(1));
-  c.querySelector(".rvf-mine").setAttribute("x2",X(L.v).toFixed(1));c.querySelector(".rvf-real").style.opacity=L.done?1:0;c.querySelector(".rvf-val").textContent=L.v+" m";
+  c.querySelector(".rvf-mine").setAttribute("x2",X(L.v).toFixed(1));c.querySelector(".rvf-real").style.opacity=L.done?1:0;c.querySelector(".rvf-mine").style.display=L.noG?"none":"";const vv=c.querySelector(".rvf-val");if(vv)vv.textContent=L.v+" m";
   if(!L.done)say(L,"","The jet is drawn to scale: wingtip to wingtip is 64 m.");
-  else{const off=Math.abs(L.v-WRIGHT1);say(L,(off<=5?"Spot on! ":off<=15?"Close! ":"")+"About 37 m, in 12 seconds","You said "+L.v+" m. The first flight (green) would fit between a jumbo jet’s wingtips with about 27 m to spare. Later that day Wilbur flew 260 m in 59 seconds, and the age of flying had begun.")}}};
+  else{const off=Math.abs(L.v-WRIGHT1);say(L,(L.noG?"":off<=5?"Spot on! ":off<=15?"Close! ":"")+"About 37 m, in 12 seconds",(L.noG?"":"You said "+L.v+" m. ")+"The first flight (green) would fit between a jumbo jet’s wingtips with about 27 m to spare. Later that day Wilbur flew 260 m in 59 seconds, and the age of flying had begun.")}}};
 
 /* ======================================================================== 5. Inventions in order (the tour's last stop)
    Dates are the tour's own: wheeled carts about 3500 BC; rubber balls at El Manatí about 1600 BC; the Diamond Sutra,

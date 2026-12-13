@@ -269,13 +269,16 @@ const SPRAWL=TURNER({tours:["hg6a"],title:"Transport shapes cities",tip:"Guess f
  intro:"Two cities with about the same number of people. Then turn the globe to see each one.",
  places:[["Atlanta",-84.39,33.75,3,"Built for the car: about 6 people per hectare, spread over 4,280 km² of roads, lawns and car parks."],
   ["Barcelona",2.17,41.39,3,"Built before the car: about 171 people per hectare, in blocks of flats along a dense grid."]],
- extra:{card(L){return'<div class="rvo-row"><input type="range" class="rvo-rng rvo-gs" min="1" max="50" step="1" value="5" aria-label="Your guess"><b class="rvo-val rvo-gv"></b></div>'+
-   '<div class="rvo-btns"><button type="button" class="rvo-btn rvo-chk">Check my guess</button></div><svg class="rvo-ch rvo-cmp" viewBox="0 0 300 128" hidden role="img" aria-label="Atlanta and Barcelona built-up areas to scale">'+
+ /* guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (geoflock-tourplay.js): then no slider, the two
+    areas are drawn at once */
+ extra:{card(L){const ng=window.GF_TOUR_GUESSES!==true;return(ng?"":'<div class="rvo-row"><input type="range" class="rvo-rng rvo-gs" min="1" max="50" step="1" value="5" aria-label="Your guess"><b class="rvo-val rvo-gv"></b></div>'+
+   '<div class="rvo-btns"><button type="button" class="rvo-btn rvo-chk">Check my guess</button></div>')+'<svg class="rvo-ch rvo-cmp" viewBox="0 0 300 128"'+(ng?"":" hidden")+' role="img" aria-label="Atlanta and Barcelona built-up areas to scale">'+
    '<circle class="rvo-atl" cx="78" cy="62" r="56"/><circle class="rvo-bcn" cx="236" cy="62" r="10.9"/><text class="rvo-tx" x="78" y="66" text-anchor="middle">Atlanta 4,280 km²</text><text class="rvo-tx" x="236" y="90" text-anchor="middle">Barcelona</text><text class="rvo-tx" x="236" y="102" text-anchor="middle">about 162 km²</text></svg>'},
-  wire(L){const c=L.card,r=c.querySelector(".rvo-gs"),v=c.querySelector(".rvo-gv");const sh=()=>{v.textContent=r.value+" Barcelona"+(r.value==="1"?"":"s")};r.oninput=()=>{sh()};sh();
+  wire(L){if(window.GF_TOUR_GUESSES!==true)return;const c=L.card,r=c.querySelector(".rvo-gs"),v=c.querySelector(".rvo-gv");const sh=()=>{v.textContent=r.value+" Barcelona"+(r.value==="1"?"":"s")};r.oninput=()=>{sh()};sh();
    c.querySelector(".rvo-chk").onclick=()=>{const g=+r.value;c.querySelector(".rvo-cmp").removeAttribute("hidden");c.querySelector(".rvo-chk").hidden=true;r.disabled=true;L.over=1;
     const off=Math.abs(g-26.5);say(L,"About 26 and a half"+(off<=3?": great guess!":off<=8?": close.":" (you guessed "+g+")"),"Same population, but Atlanta’s car-built sprawl covers 26.5 times the ground of compact Barcelona. Now turn the globe to each one.");
     c.querySelectorAll(".rvo-turn button").forEach(b=>b.addEventListener("click",()=>{L.over=0;SPRAWL.render(L)}))}}}});
+Object.defineProperty(SPRAWL,"tip",{enumerable:true,get:()=>window.GF_TOUR_GUESSES!==true?"Atlanta’s built-up area would hold about 26 and a half Barcelonas.":"Guess first: how many Barcelonas would fit in Atlanta’s built-up area?"});
 
 /* ---- The biggest city that isn't: city limits against the metro area.
    US Census 2020, via Wikipedia ("Jacksonville, Florida": 949,611, total area 874.46 sq mi = 2,264.84 km²; "Miami": 442,241,

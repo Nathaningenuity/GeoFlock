@@ -151,7 +151,7 @@ FIX.bremote={
   /* a "Russia" label on a long leader, off the globe's bottom edge */
   "Lonely Island":S=>{DROP(S,/^(Russia|Lonely Island \(Uyed.*)$/);ADDPIN(S,[RI.lonely,"Lonely Island","point"])},
   /* the stat's "nearest land" moves into the stop's guess (revealed there) */
-  "Bouvet Island":S=>RE(S,"stat","Bouvet is often called the remotest island on Earth: about 1,700 km from the nearest land, the coast of Antarctica","Bouvet is often called the remotest island on Earth: how far is it to the nearest land? Guess below"),
+  "Bouvet Island":S=>window.GF_TOUR_GUESSES===true&&RE(S,"stat","Bouvet is often called the remotest island on Earth: about 1,700 km from the nearest land, the coast of Antarctica","Bouvet is often called the remotest island on Earth: how far is it to the nearest land? Guess below"),
   "Tromelin":S=>ADDPIN(S,[RI.tromelin,"Tromelin","point"]),
   /* a "Micronesia" label sat on Pohnpei's (geoflock-sweep-tours4.js's drop of it no longer held) */
   "Pingelap":S=>{DROP(S,/^(Micronesia|Pingelap)$/);ADDPIN(S,[RI.pingelap,"Pingelap","point"])},
@@ -202,7 +202,7 @@ FIX.bprisoners={
      the sea, crowded the ruler, and Panmunjom's photo was pushed far south of the border (the card shows Panmunjom): framed
      closer; both photos go (Seoul's and Panmunjom's labels come back in their place). The stat's share
      of people round Seoul moves into the stop's guess (revealed there) */
-  "Korea: Seoul within range":S=>{DROP(S,/^(North Korea|South Korea)$/);DROPPH(S,/^(Seoul’s skyline|Panmunjom)/);RE(S,"stat","Half of South Korea’s people live in and around Seoul, only about 50 km from the border","Seoul, South Korea’s capital, lies only about 50 km from the border: guess below how many Koreans live round it");VIEW(S,[127.7,38.1,5.5])},
+  "Korea: Seoul within range":S=>{DROP(S,/^(North Korea|South Korea)$/);DROPPH(S,/^(Seoul’s skyline|Panmunjom)/);window.GF_TOUR_GUESSES===true&&RE(S,"stat","Half of South Korea’s people live in and around Seoul, only about 50 km from the border","Seoul, South Korea’s capital, lies only about 50 km from the border: guess below how many Koreans live round it");VIEW(S,[127.7,38.1,5.5])},
   /* the Panama Canal photo hung at the top edge over the search box and Buenos Aires at the bottom edge; a "Peru" label
      on a long leader: framed Panama to the River Plate */
   "Latin America’s walls":S=>{DROP(S,/^Peru$/);VIEW(S,[-66.1,-13.4,1.5])},
@@ -234,7 +234,7 @@ FIX.bggs={
   "Farming began more than once":S=>{DROPPH(S,/^(Maize cobs|Andean potatoes)/);AREA(S,/^(Eastern North America|Mesoamerica|The Andes)/);VIEW(S,[45,22,1])},
   /* the horse-racing photo was stacked on the yak and camel labels by the zoom buttons. The stat's count moves into the
      stop's guess (revealed there) */
-  "Animals worth taming":S=>{DROPPH(S,/^Horse racing/);RE(S,"stat","Of the 14 big mammals people ever domesticated, 13 came from Eurasia; only the llama came from the Americas","People have domesticated only 14 kinds of big mammal: guess below how many came from Eurasia")},
+  "Animals worth taming":S=>{DROPPH(S,/^Horse racing/);window.GF_TOUR_GUESSES===true&&RE(S,"stat","Of the 14 big mammals people ever domesticated, 13 came from Eurasia; only the llama came from the Americas","People have domesticated only 14 kinds of big mammal: guess below how many came from Eurasia")},
   /* the Yellow River, the ruler's far end, lay off the globe's right edge and Lisbon under the card: framed Lisbon to the
      Yellow River */
   "Eurasia lies east–west":S=>VIEW(S,[65,45,0.95]),
@@ -369,7 +369,7 @@ function TURNER(cfg){return{tours:cfg.tours,title:cfg.title,globe:!!cfg.mark,tur
    cfg: {tours, title, tip, min, max, step, start, fmt(v) → text, answer, close (how near counts as "close"), after → text} */
 /* (cfg.vals: the slider steps through these values instead of min..max; the answer is one of them, and "close" counts
    steps) */
-function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
+function GUESS0(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
  return{tours:cfg.tours,title:cfg.title,globe:false,tip:cfg.tip,
  card(L){return'<div class="rw2-gq"><input type="range" class="rw2-rng" min="'+(VS?0:cfg.min)+'" max="'+(VS?VS.length-1:cfg.max)+'" step="'+(VS?1:cfg.step)+'" value="'+cfg.start+'" aria-label="Your guess"><b class="rw2-gv"></b></div>'+
   '<div class="rw2-btns"><button type="button" class="rw2-btn rw2-chk">Check my guess</button><button type="button" class="rw2-btn rw2-again" hidden>Guess again</button></div>'},
@@ -382,6 +382,13 @@ function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.ans
   c.querySelector(".rw2-chk").hidden=!!L.done;c.querySelector(".rw2-again").hidden=!L.done;
   if(L.done){r.value=AI;const off=Math.abs(L.v-AI);say(L,(off<=cfg.close?"Close! ":"")+"You said "+cfg.fmt(val(L.v))+"; it was "+cfg.fmt(cfg.answer),cfg.after)}
   else{r.value=L.v;say(L,"","Drag to your guess, then check it.")}}}}
+/* Guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (the switch is in geoflock-tourplay.js): the box
+   then gives the question and its answer as plain text, with no slider to drag first. */
+function GUESS(cfg){const G=GUESS0(cfg),on=()=>window.GF_TOUR_GUESSES===true,
+ q=String(cfg.tip||"").replace(/^Guess first:\s*/,"").replace(/,? do you think/,""),Q=q.charAt(0).toUpperCase()+q.slice(1);
+ const D=Object.assign({},G,{card(L){return on()?G.card(L):""},wire(L){if(on())return G.wire.call(this,L);say(L,esc(Q),cfg.after)},render(L){if(on())return G.render.call(this,L)}});
+ delete D.tip;Object.defineProperty(D,"tip",{enumerable:true,get:()=>on()?cfg.tip:""});return D}
+
 /* ---------------- which side? one item at a time, tap a box ----------------
    cfg: {tours, title, tip, bins:[names], items:[[text, bin index, why]], after(nRight, N) → text, and optionally
    turn:[[lon,lat,zoom] per box] and where:[text per box]: each answer turns the globe to its box's place; with

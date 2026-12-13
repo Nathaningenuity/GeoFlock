@@ -293,7 +293,7 @@ const EASTQ={tours:["samerica"],title:"Further east than you think",globe:true,
  ask(L){const c=L.card;if(!c)return;const p=EASTP[L.k];L.ans=null;
   setHTML(c.querySelector(".rvd-q"),"<b>Pair "+(L.k+1)+" of "+EASTP.length+":</b> which is further east?");
   const box=c.querySelector(".rvd-ans");box.innerHTML="";[0,1].forEach(j=>{const b=document.createElement("button");b.type="button";b.className="rvd-btn";b.textContent=p[j].n;b.onclick=()=>this.pick(L,j);box.appendChild(b)});
-  c.querySelector(".rvd-next").hidden=true;this.dots(L);say(L,"","Guess first, then the globe draws the meridian, the north–south line, through each city.");
+  c.querySelector(".rvd-next").hidden=true;this.dots(L);say(L,"",(window.GF_TOUR_GUESSES!==true?"Tap one, then":"Guess first, then")+" the globe draws the meridian, the north–south line, through each city.");
   /* the first pair (Miami, Lima) already shows in the stop's own view; later pairs turn the globe to them */
   if(L.asked){const m=d3.geoInterpolate(p[0].ll,p[1].ll)(.5),dd=d3.geoDistance(p[0].ll,p[1].ll);turnTo(L,m,clamp(.75/Math.sin(Math.min(1.4,dd/2+.2)),1,3))}L.asked=1;L.dirty=1},
  pick(L,j){if(L.ans!=null)return;const p=EASTP[L.k],right=p[0].ll[0]>p[1].ll[0]?0:1;L.ans=j;L.res[L.k]=j===right;

@@ -103,6 +103,17 @@ const DRAG={
 
 window.gfTourPlay={GUESS,FIND,DRAG};
 
+/* ---------------- the switch: guesses in tour stops ----------------
+   window.GF_TOUR_GUESSES turns every guess prompt in tour stops on or off: this file's "Guess first" sliders and veiled
+   headlines (and the GUESS entries other files add here), the guess widgets of the geoflock-polish-*.js / -interact-*.js
+   stop engines, and the one-tap guesses laid over diagrams (geoflock-sims-review*.js). They show only when it is true.
+   Off for now: a stop shows its headline plainly, and where the stop's own text does not already give a guess's answer,
+   a plain line gives it. No data is removed: to bring them all back, change the line below to true, or set
+   window.GF_TOUR_GUESSES=true before the page's scripts run (set later, most come back at the next stop, but headlines
+   rewritten to hide an answer only after a reload). */
+if(!("GF_TOUR_GUESSES" in window))window.GF_TOUR_GUESSES=false;
+const guessesOn=()=>window.GF_TOUR_GUESSES===true;
+
 /* ---------------- helpers ---------------- */
 const stop=()=>{try{return ps?psSteps()[ps.i]:null}catch(e){return null}};
 const keyOf=()=>{const S=stop();return S?ps.tour+"|"+clean(S.title):null};
@@ -140,8 +151,16 @@ function findHTML(k,I){const D=done[k]&&done[k].f;
  return'<div class="tp tp-f'+(on?' tp-on':'')+'" data-tp="'+esc(k)+'"><b class="tp-h">📍 Find it</b><div class="tp-q">'+esc(I.q)+'</div>'+
  '<div class="tp-msg" role="status" aria-live="polite" data-tp-msg>'+(on?'Click the map. Esc to stop.':'')+'</div>'+
  '<div class="tp-btns">'+(on?'':'<button type="button" class="tp-b tp-go" data-tp-arm>Find it on the map</button>')+'<button type="button" class="tp-b tp-sk" data-tp-show>Show me</button></div></div>'}
-function uiFor(k){const G=GUESS[k],I=FIND[k];return(G?guessHTML(k,G):"")+(I?findHTML(k,I):"")}
-function veil(){try{const k=keyOf(),c=ps&&ps.card;if(!c)return;c.classList.toggle("tp-veil",!!(k&&GUESS[k]&&!(done[k]&&done[k].g)))}catch(e){}}
+/* guesses off: the answer as a plain line, unless the stop's headline or text already gives it */
+const digits=t=>String(t).replace(/(\d)[,\u2009\u202f ](?=\d{3}\b)/g,"$1");
+function stopSays(G){try{const S=stop();if(!S)return false;const txt=digits([S.stat,S.body,S.bodyGlobe,S.bodyFlat,S.bodyFlatA,(S.groups||[]).flat().join(" "),(S.list||[]).flat().join(" ")].filter(Boolean).join(" ")).toLowerCase();
+ const nums=digits(G.show||"").match(/\d+(?:\.\d+)?/g)||[String(G.ans)];
+ const W=["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"],w=String(G.show||"").toLowerCase().replace(/\(.*?\)/g,"").replace(/^(about|over|only|up to|more than|roughly)\s+/,"").trim();
+ return nums.some(n=>new RegExp("(^|[^\\d.])"+n.replace(".","\\.")+"(?![\\d]|\\.\\d)").test(txt))||(!!w&&!/\d/.test(w)&&txt.indexOf(w)>=0)||(G.ans%1===0&&G.ans<13&&new RegExp("\\b"+W[G.ans]+"\\b").test(txt))}catch(e){return false}}
+function factHTML(k,G){if(stopSays(G))return"";const a=String(G.show||fmt(G.ans,G.unit));
+ return'<div class="tp-fact" data-tp="'+esc(k)+'"><span>'+esc(G.q)+'</span> <b>'+esc(a.charAt(0).toUpperCase()+a.slice(1))+'.</b></div>'}
+function uiFor(k){const G=GUESS[k],I=FIND[k];return(G?(guessesOn()?guessHTML(k,G):factHTML(k,G)):"")+(I?findHTML(k,I):"")}
+function veil(){try{const k=keyOf(),c=ps&&ps.card;if(!c)return;c.classList.toggle("tp-veil",!!(guessesOn()&&k&&GUESS[k]&&!(done[k]&&done[k].g)))}catch(e){}}
 function redraw(k){try{const c=ps&&ps.card;if(!c||keyOf()!==k)return;const box=c.querySelectorAll('[data-tp]');if(!box.length)return;const tmp=document.createElement("div");tmp.innerHTML=uiFor(k);box[0].replaceWith(...tmp.childNodes);for(let i=1;i<box.length;i++)box[i].remove();veil()}catch(e){console.error("tourplay",e)}}
 
 /* ---------------- Find it: the map listener ---------------- */
@@ -188,7 +207,7 @@ document.addEventListener("click",e=>{const s=e.target.closest&&e.target.closest
 /* ---------------- cleanup ---------------- */
 function cleanup(){disarm();ringOff();clearTimeout(ringT)}
 let lastKey=null;
-function watch(){const k=ps?keyOf():null;if(k!==lastKey){lastKey=k;cleanup()}if(ps&&ps.card&&!ps.card.querySelector("[data-tp]")&&k&&(GUESS[k]||FIND[k]))inject();else veil()}
+function watch(){document.documentElement.classList.toggle("gf-guesses",guessesOn());const k=ps?keyOf():null;if(k!==lastKey){lastKey=k;cleanup()}if(ps&&ps.card&&!ps.card.querySelector("[data-tp]")&&k&&(GUESS[k]||FIND[k]))inject();else veil()}
 function inject(){try{const c=ps&&ps.card,k=keyOf();if(!c||!k||c.querySelector("[data-tp]"))return;const ui=uiFor(k);if(!ui)return;const st=c.querySelector(".ps-stat");const tmp=document.createElement("div");tmp.innerHTML=ui;
  if(st&&st.parentNode)st.after(...tmp.childNodes);else c.append(...tmp.childNodes);veil()}catch(e){console.error("tourplay",e)}}
 
@@ -203,6 +222,9 @@ function inject(){try{const c=ps&&ps.card,k=keyOf();if(!c||!k||c.querySelector("
 .tp-b{padding:6px 12px;min-height:32px;border-radius:999px;border:1.5px solid #e8701a;background:#fff;color:#b4530f;font:800 12.5px inherit;font-family:inherit;cursor:pointer}
 .tp-b.tp-go{background:#e8701a;color:#fff}.tp-b:hover{filter:brightness(1.07)}.tp-b:focus-visible{outline:3px solid #2a78d0;outline-offset:2px}
 .tp-sk{border-color:transparent;background:transparent;text-decoration:underline}
+.tp-fact{margin:4px 0 10px;font-size:13.5px;line-height:1.4}
+html:not(.gf-guesses) .ps-card .gq-ov,html:not(.gf-guesses) .ps-card [data-act="guess"]{display:none!important}
+.ps-card [class$="-do"]:empty{display:none}
 .tp-res{font-size:13.5px}.tp-msg{min-height:0;font-weight:700;color:#9a3412}.tp-msg:empty{display:none}
 .tp-on{box-shadow:0 0 0 3px rgba(232,112,26,.35)}
 .tp-veil .ps-stat{filter:blur(6px);cursor:pointer;user-select:none;transition:filter .3s}

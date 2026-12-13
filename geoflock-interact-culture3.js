@@ -99,11 +99,14 @@ function draw(){if(!L)return;const G=g();if(!G||!G.canvas)return;const hr=L.host
  let k="";try{const p=G.projection();k=p.rotate().map(v=>v.toFixed(3)).join(",")+"|"+p.scale().toFixed(2)+"|"+p.translate().map(v=>v.toFixed(1)).join(",")+"|"+hr.width+"x"+hr.height+"|"+L.ox+","+L.oy+"|"+(G._flat?1:0)}catch(e){k=String(Date.now())}
  if(k===L.key&&!L.dirty)return;L.key=k;L.dirty=false;try{L.m.draw(L)}catch(e){console.error("interact-culture3 draw",e)}try{L.c&&L.c.isConnected&&L.m.card&&L.m.card(L)}catch(e){}}
 function loop(){if(!L)return;raf=requestAnimationFrame(t=>{try{const dt=lastT?Math.min(.1,(t-lastT)/1000):0;lastT=t;if(L.m.tick&&L.m.tick(L,dt))L.dirty=true;draw()}catch(e){console.error("interact-culture3",e)}loop()})}
+/* guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (geoflock-tourplay.js): a stop whose control
+   opens with a guess then gets noGuess(L,c), which skips straight to what the guess revealed, and its instrNo line */
+const noG=()=>window.GF_TOUR_GUESSES!==true;
 function ensureCard(){try{if(!L||typeof ps==="undefined"||!ps||!ps.card)return;if(ps.card.querySelector(".gc3-ctl"))return;const at=ps.card.querySelector(".ps-stat");if(!at)return;
- const c=document.createElement("div");c.className="gc3-ctl gc3-c-"+L.m.id;c.innerHTML='<div class="gc3-do">'+L.m.instr+'</div>'+L.m.html();at.after(c);
+ const c=document.createElement("div");c.className="gc3-ctl gc3-c-"+L.m.id;c.innerHTML='<div class="gc3-do">'+(noG()&&L.m.instrNo||L.m.instr)+'</div>'+L.m.html();at.after(c);
  ["pointerdown","mousedown","touchstart","wheel"].forEach(t=>c.addEventListener(t,e=>e.stopPropagation(),{passive:true}));
  c.addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight")e.stopPropagation()});/* arrow keys move the slider, not the tour */
- L.c=c;try{L.m.wire(L,c)}catch(e){console.error("interact-culture3 wire",e)}L.dirty=true}catch(e){console.error("interact-culture3 card",e)}}
+ L.c=c;try{L.m.wire(L,c)}catch(e){console.error("interact-culture3 wire",e)}try{if(noG()&&L.m.noGuess)L.m.noGuess(L,c)}catch(e){console.error("interact-culture3 noGuess",e)}L.dirty=true}catch(e){console.error("interact-culture3 card",e)}}
 const q$=sel=>L&&L.c?L.c.querySelector(sel):null;
 function setTxt(sel,t){const n=q$(sel);if(n&&n.textContent!==t)n.textContent=t}
 function setHTML(sel,h){const n=q$(sel);if(n&&n._h!==h){n.innerHTML=h;n._h=h}}
@@ -342,6 +345,8 @@ const PAP=[
 const PAP_Y0=100,PAP_Y1=1700;
 const paper={id:"paper",tour:"inventions",title:"China’s Four Great Inventions",
  instr:"📜 Follow paper out of China. First a guess: how long until Europe had its first paper mill?",
+ instrNo:"📜 Follow paper out of China: slide (or Play) from 105 to 1700.",
+ noGuess(L,c){const s=L.st;if(s.guess==null){s.guess=-1;s.Y=PAP_Y0;s.play=true;lastT=0;playBtn(true)}c.querySelector(".gc3-pg").hidden=true;c.querySelector(".gc3-reveal").hidden=false},
  init(L){const s=L.st;s.Y=PAP_Y0;s.play=false;s.guess=null;s.last=-1;
   s.R=PAP.map(e=>e.p<0?null:densify([PAP[e.p].ll].concat(e.via||[],[e.ll]),80));
   s.lines=PAP.map(e=>e.p<0?null:{h:el("path",{class:"gc3-arc-halo"},L.svg),p:el("path",{class:"gc3-arc gc3-paper"},L.svg)});
@@ -366,7 +371,7 @@ const paper={id:"paper",tour:"inventions",title:"China’s Four Great Inventions
  card(L){const s=L.st;range(".gc3-u",(s.Y-PAP_Y0)/(PAP_Y1-PAP_Y0));setTxt(".gc3-val",String(Math.max(105,Math.floor(s.Y))));
   if(s.guess==null){setHTML(".gc3-astat","Cai Lun improved paper in China in <b>105 AD</b>. How long did it take to reach Europe’s first paper mill?");setTxt(".gc3-ev b","");setTxt(".gc3-ev span","");return}
   const n=PAP.filter(e=>e.y<=s.Y).length,ok=s.guess===950;
-  setHTML(".gc3-astat",'<b class="'+(ok?"gc3-ok":"gc3-no")+'">'+(ok?"✓ Right: about 950 years":"✗ It took about 950 years")+"</b> (105 to 1056, Xàtiva in Spain). Paper has reached <b>"+n+" of "+PAP.length+"</b> places.");
+  setHTML(".gc3-astat",(s.guess<0?"<b>It took about 950 years</b>":'<b class="'+(ok?"gc3-ok":"gc3-no")+'">'+(ok?"✓ Right: about 950 years":"✗ It took about 950 years")+"</b>")+" (105 to 1056, Xàtiva in Spain). Paper has reached <b>"+n+" of "+PAP.length+"</b> places.");
   let k=0;PAP.forEach((e,i)=>{if(e.y<=s.Y)k=i});if(k!==s.last){s.last=k;const E=PAP[k];setTxt(".gc3-ev b",E.yl+" · "+E.n);setTxt(".gc3-ev span",E.t);flash(".gc3-ev")}}};
 MODS.push(paper);
 hideOwn("inventions","China’s Four Great Inventions",{lines:()=>false});/* its Silk Road arrow: the growing lines here replace it */
@@ -385,6 +390,8 @@ const MIG=[
  {n:"United Kingdom",ll:[-2,53.5],p:17.1,t:"About 17 in 100, from India, Poland, Pakistan, Romania, Ireland and many other places."}];
 const mig={id:"mig",tour:"migration",title:"One in thirty",
  instr:"🧳 Out of 100 people living there, how many were born abroad? Drag the slider to guess, then check. Click a ring on the map to pick a country.",
+ instrNo:"🧳 Out of 100 people living there, how many were born abroad? Click a ring on the map to pick a country.",
+ noGuess(L,c){const s=L.st;s.noG=1;MIG.forEach((m,i)=>{if(!s.res[i])s.res[i]={g:-1}});["gc3-mgs","gc3-keys"].forEach(k=>{const e=c.querySelector("."+k);if(e)e.style.display="none"})},
  init(L){const s=L.st;s.i=0;s.g=10;s.res={};s.touched=false;
   s.r=MIG.map((m,i)=>{const gg=el("g",{class:"gc3-handle gc3-ring",tabindex:"0","aria-label":m.n},L.svg);el("circle",{r:17,class:"gc3-rbg"},gg);const a=el("path",{class:"gc3-rarc"},gg);
    const t=el("text",{"text-anchor":"middle",y:4.5,class:"gc3-rtx"},gg);clickable(gg,()=>{s.i=i;s.g=s.res[i]?s.res[i].g:10;s.touched=false;flash(".gc3-out")});return{gg,a,t,lab:pill("gc3-chip")}})},
@@ -400,13 +407,14 @@ const mig={id:"mig",tour:"migration",title:"One in thirty",
  wire(L,c){const s=L.st;let h="";for(let k=0;k<100;k++)h+="<i></i>";c.querySelector(".gc3-grid").innerHTML=h;
   const r=c.querySelector(".gc3-mgs");r.addEventListener("input",()=>{if(s.res[s.i])return;s.g=+r.value;s.touched=true;L.dirty=true});
   c.querySelector(".gc3-chk").onclick=()=>{if(s.res[s.i])return;s.res[s.i]={g:s.g};flash(".gc3-out");L.dirty=true};
-  c.querySelector(".gc3-next").onclick=()=>{L.userTurned=false;let j=-1;for(let k=1;k<=MIG.length;k++){const x=(s.i+k)%MIG.length;if(!s.res[x]){j=x;break}}if(j<0){s.res={};j=0}s.i=j;s.g=10;s.touched=false;L.dirty=true}},
+  c.querySelector(".gc3-next").onclick=()=>{L.userTurned=false;let j=-1;for(let k=1;k<=MIG.length;k++){const x=(s.i+k)%MIG.length;if(!s.res[x]){j=x;break}}if(j<0){if(s.noG)j=(s.i+1)%MIG.length;else{s.res={};j=0}}s.i=j;s.g=10;s.touched=false;L.dirty=true}},
  card(L){const s=L.st,m=MIG[s.i],R=s.res[s.i];setTxt(".gc3-mign",m.n);setTxt(".gc3-migv",R?(m.p<1?"under 1":Math.round(m.p))+" in 100":s.g+" in 100");
   const r=q$(".gc3-mgs");if(r){r.disabled=!!R;if(document.activeElement!==r)r.value=R?R.g:s.g}
   const real=R?Math.round(m.p):-1,gv=R?R.g:s.g,cells=L.c.querySelectorAll(".gc3-grid i");
   cells.forEach((c,k)=>{const cls=(R&&k<real?"r ":"")+(k<gv?"g":"");if(c.className!==cls)c.className=cls});
-  const ck=q$(".gc3-chk"),nx=q$(".gc3-next");if(ck)ck.hidden=!!R;const done=Object.keys(s.res).length;if(nx){nx.hidden=!R;nx.textContent=done>=MIG.length?"↺ Play again":"Next place ›"}
+  const ck=q$(".gc3-chk"),nx=q$(".gc3-next");if(ck)ck.hidden=!!R;const done=Object.keys(s.res).length;if(nx){nx.hidden=!R;nx.textContent=done>=MIG.length&&!s.noG?"↺ Play again":"Next place ›"}
   let o;if(!R)o=s.i===0&&!done?"Worldwide, about <b>1 person in 30</b> lives outside the country they were born in. What about <b>"+esc(m.n)+"</b>? Drag the slider: each dot is one person.":"Your guess for <b>"+esc(m.n)+"</b>: "+s.g+" in 100.";
+  else if(R.g<0)o=esc(m.t);
   else{const off=Math.abs(R.g-m.p);o='<b class="'+(off<=5?"gc3-ok":"gc3-no")+'">'+(off<=2?"✓ Spot on!":off<=5?"✓ Close!":"You guessed "+R.g+": off by "+Math.round(off)+".")+"</b> "+esc(m.t);
    if(done>=MIG.length){const sc=MIG.filter((x,i)=>Math.abs(s.res[i].g-x.p)<=5).length;o+='<div class="gc3-sum">Within 5 on <b>'+sc+" of "+MIG.length+"</b>. Rich places that need workers have many people from abroad; big, crowded countries like China and India very few.</div>"}}
   setHTML(".gc3-out",o)}};
@@ -440,6 +448,8 @@ const EU_EV=[{y:1999,t:"Eleven countries lock their old money together and the e
 const EU_Y0=1998,EU_Y1=2026;
 const euro={id:"euro",tour:"currencies",title:"The euro",
  instr:"💶 First a guess: how many countries started the euro in 1999? Then slide (or Play) to 2026 and watch it spread.",
+ instrNo:"💶 Slide (or Play) from 1999 to 2026 and watch the euro spread.",
+ noGuess(L,c){const s=L.st;if(s.guess==null){s.guess=-1;s.Y=1999;s.play=true;lastT=0;playBtn(true)}c.querySelector(".gc3-eug").hidden=true;c.querySelector(".gc3-reveal").hidden=false},
  init(L){const s=L.st;s.Y=EU_Y0;s.play=false;s.guess=null;s.last=-1;
   s.c=EU_ALL.map(c=>{const gg=el("g",{class:"gc3-coin gc3-"+c.k},L.svg);el("circle",{class:"gc3-cglow",r:15},gg);el("circle",{class:"gc3-cbody",r:c.k==="ext"?6.5:8.5},gg);
    const t=el("text",{"text-anchor":"middle",y:c.k==="ext"?3:3.6,class:"gc3-ctx"},gg);t.textContent=c.k==="out"?"":"€";return{gg,lab:pill("gc3-chip"+(c.k==="out"?" gc3-row1":""))}})},
@@ -459,7 +469,7 @@ const euro={id:"euro",tour:"currencies",title:"The euro",
  card(L){const s=L.st,y=Math.floor(s.Y);range(".gc3-u",(s.Y-EU_Y0)/(EU_Y1+.99-EU_Y0));setTxt(".gc3-val",String(y));
   if(s.guess==null){setHTML(".gc3-astat","Before 1999 every country had its own money: francs, marks, lire, pesetas… How many countries swapped theirs for the euro <b>at the start</b>?");setTxt(".gc3-ev b","");setTxt(".gc3-ev span","");return}
   const n=EU.filter(c=>c.y<=y).length,ok=s.guess===11;
-  setHTML(".gc3-astat",'<b class="'+(ok?"gc3-ok":"gc3-no")+'">'+(ok?"✓ Right: 11.":"✗ It was 11.")+"</b> In <b>"+y+"</b>: <b>"+n+" of 27</b> EU countries use the euro.");
+  setHTML(".gc3-astat",(s.guess<0?"<b>11 countries started it in 1999.</b>":'<b class="'+(ok?"gc3-ok":"gc3-no")+'">'+(ok?"✓ Right: 11.":"✗ It was 11.")+"</b>")+" In <b>"+y+"</b>: <b>"+n+" of 27</b> EU countries use the euro.");
   let k=-1;EU_EV.forEach((e,i)=>{if(e.y<=y)k=i});if(k!==s.last){s.last=k;const E=EU_EV[k];setTxt(".gc3-ev b",E?E.y+"":"1998");setTxt(".gc3-ev span",E?E.t:"No euro yet: each country has its own money.");flash(".gc3-ev")}}};
 MODS.push(euro);
 

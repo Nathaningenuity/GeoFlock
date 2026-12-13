@@ -482,16 +482,18 @@ const LAHAR={tour:"hazards",title:"The town that ignored the map",look:[[-75.1,4
    185 km/h, Sidr about 260 km/h (the same articles). */
 const CYC=[{y:1970,n:"Bhola cyclone",d:300000,t:"300,000 to 500,000"},{y:1991,n:"1991 cyclone",d:138000,t:"about 138,000"},{y:2007,n:"Cyclone Sidr",d:3500,t:"about 3,500"},{y:2020,n:"Cyclone Amphan",d:26,t:"26"}];
 const BANGLA={tour:"hazards",title:"Bangladesh fights back",cardOnly:1,
- tip:"Cyclone Sidr (2007) had even stronger winds than the 1970 storm. Guess how many it killed, then reveal.",
- card:()=>'<div class="rve-row"><input type="range" class="rve-range rve-gs" min="0" max="500" step="1" value="350" aria-label="Your guess"><button type="button" class="rve-btn rve-reset rve-rev">Reveal</button></div><div class="rve-bars rve-cyc"></div>',
- init(L){L.g=350;L.shown=false},
- wire(L){const c=L.card;c.querySelector(".rve-gs").addEventListener("input",e=>{L.g=+e.target.value;L.dirty=1});c.querySelector(".rve-rev").onclick=()=>{L.shown=true;L._said="";L.dirty=1}},
+ /* guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (geoflock-tourplay.js): then no slider, all three
+    tolls are shown at once */
+ get tip(){return window.GF_TOUR_GUESSES!==true?"Cyclone Sidr (2007) had even stronger winds than the 1970 storm, yet it killed far fewer people.":"Cyclone Sidr (2007) had even stronger winds than the 1970 storm. Guess how many it killed, then reveal."},
+ card:()=>(window.GF_TOUR_GUESSES!==true?"":'<div class="rve-row"><input type="range" class="rve-range rve-gs" min="0" max="500" step="1" value="350" aria-label="Your guess"><button type="button" class="rve-btn rve-reset rve-rev">Reveal</button></div>')+'<div class="rve-bars rve-cyc"></div>',
+ init(L){L.g=350;L.shown=false;L.noG=window.GF_TOUR_GUESSES!==true;if(L.noG)L.shown=true},
+ wire(L){const c=L.card;if(L.noG)return;c.querySelector(".rve-gs").addEventListener("input",e=>{L.g=+e.target.value;L.dirty=1});c.querySelector(".rve-rev").onclick=()=>{L.shown=true;L._said="";L.dirty=1}},
  val(g){return Math.round(Math.pow(10,1+g/100))},
  draw(L){const c=L.card;if(!c)return;const gv=this.val(L.g),w=v=>(Math.log10(Math.max(10,v))-1)/5*100;
-  const rows=CYC.map(o=>{const show=o.y===1970||L.shown,guess=o.y===2007;return'<div class="rve-lane"><span>'+o.y+'</span><div class="rve-track">'+(show?'<i style="width:'+w(o.d).toFixed(1)+'%;background:'+(o.y===1970?"#c2364f":"#2a78d0")+'"></i>':"")+(guess?'<em style="left:'+w(gv).toFixed(1)+'%"></em>':"")+'</div><b>'+(show?o.t:guess?"you: "+fmt(gv):"?")+"</b></div>"}).join("");
+  const rows=CYC.map(o=>{const show=o.y===1970||L.shown,guess=!L.noG&&o.y===2007;return'<div class="rve-lane"><span>'+o.y+'</span><div class="rve-track">'+(show?'<i style="width:'+w(o.d).toFixed(1)+'%;background:'+(o.y===1970?"#c2364f":"#2a78d0")+'"></i>':"")+(guess?'<em style="left:'+w(gv).toFixed(1)+'%"></em>':"")+'</div><b>'+(show?o.t:guess?"you: "+fmt(gv):"?")+"</b></div>"}).join("");
   setHTML(c.querySelector(".rve-cyc"),'<div class="rve-bartitle">Deaths in Bangladesh (each step is ten times more)</div>'+rows);
   const b=c.querySelector(".rve-rev");if(b)b.disabled=L.shown;
-  if(L.shown){const r=gv/3500;say(L,(r>.5&&r<2?"Close! ":r>=2?"Far fewer than you guessed: ":"More than you guessed: ")+"about 3,500","Each storm was huge, yet the toll fell by a hundred times, then a hundred times again. Warnings by radio and megaphone, thousands of raised concrete shelters and volunteers who lead people to them made the difference.")}
+  if(L.shown){const r=gv/3500;say(L,L.noG?"Sidr: about 3,500":(r>.5&&r<2?"Close! ":r>=2?"Far fewer than you guessed: ":"More than you guessed: ")+"about 3,500","Each storm was huge, yet the toll fell by a hundred times, then a hundred times again. Warnings by radio and megaphone, thousands of raised concrete shelters and volunteers who lead people to them made the difference.")}
   else say(L,"Your guess: "+fmt(gv),"Slide to guess Sidr’s toll, then press Reveal.")}};
 
 /* ============================================================ the engine: one stop at a time */

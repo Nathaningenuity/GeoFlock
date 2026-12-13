@@ -367,7 +367,8 @@ const chSize=f=>CH_A+(CH_B-CH_A)*f;
 function chPt(f){const P=CH_LINE.map(p=>[p[0]*Math.cos(50.64*Math.PI/180),p[1]]);const x0=P[0][0],x1=P[P.length-1][0],y0=P[0][1],y1=P[P.length-1][1];
  const W=Math.min(280/(x1-x0),88/(y0-y1)),xm=(x0+x1)/2;const Q=P.map(p=>[160+(p[0]-xm)*W,24+(y0-p[1])*W]);let L=[0];for(let i=1;i<Q.length;i++)L.push(L[i-1]+Math.hypot(Q[i][0]-Q[i-1][0],Q[i][1]-Q[i-1][1]));
  const t=clamp(f,0,1)*L[L.length-1];let i=1;while(i<Q.length-1&&L[i]<t)i++;const k=(t-L[i-1])/((L[i]-L[i-1])||1);return[Q[i-1][0]+(Q[i][0]-Q[i-1][0])*k,Q[i-1][1]+(Q[i][1]-Q[i-1][1])*k,Q]}
-const CHESIL={tours:["coasts"],title:"Pebbles that tell you where you are",globe:false,
+/* guess:1 marks a guessing game: left out while guesses in tour stops are off (window.GF_TOUR_GUESSES, geoflock-tourplay.js) */
+const CHESIL={tours:["coasts"],title:"Pebbles that tell you where you are",globe:false,guess:1,
  tip:"It is dark, and you have just landed on Chesil Beach. Feel the pebble, then slide to where you think you are.",
  card(L){const Q=chPt(0)[2];return'<svg class="rvv-chs" viewBox="0 0 320 132" role="img" aria-label="Chesil Beach from West Bay to Portland">'+
   '<path class="rvv-sea" d="M0 0H320V132H0Z"/><path class="rvv-land" d="M'+(Q[0][0]-60).toFixed(0)+' 0H320V'+(Q[Q.length-1][1]-6).toFixed(0)+'L'+Q.map(q=>(q[0]+7).toFixed(1)+" "+(q[1]-7).toFixed(1)).reverse().join("L")+'L'+(Q[0][0]-60).toFixed(0)+' '+(Q[0][1]-2).toFixed(0)+'Z"/>'+
@@ -589,7 +590,7 @@ if(!addPlay()){let n=0;const iv=setInterval(()=>{if(addPlay()||++n>40)clearInter
 const DEFS=[CHESIL,FUNDY,WHOCOAST,DSIZE,WHYDRY,EQICE,ICEAGE,RAISE,TALL,WHYART];
 let L=null,raf=0;
 function activeDef(){try{if(typeof ps==="undefined"||!ps||!ps.tour||!ps.card)return null;const S=psSteps()[ps.i];if(!S)return null;const t=strip(S.title);
- const D=DEFS.find(d=>d.tours.includes(ps.tour)&&d.title===t);if(!D)return null;if((D.globe||D.turns)&&ps.mode!=="globe")return null;return D}catch(e){return null}}
+ const D=DEFS.find(d=>d.tours.includes(ps.tour)&&d.title===t);if(!D||(D.guess&&window.GF_TOUR_GUESSES!==true))return null;if((D.globe||D.turns)&&ps.mode!=="globe")return null;return D}catch(e){return null}}
 function mount(D){const G=g();const host=D.globe?(G&&G.host):null;if(D.globe&&!host)return;if(L&&L.D===D&&L.host===host&&(!host||L.el.isConnected))return;unmount();
  L={D,host,dirty:1,ox:0,oy:0,key:""};
  if(host){const el=document.createElement("div");el.className="rvv-layer rvv-layer";el.innerHTML='<svg class="rvv-sv"><defs><clipPath id="rvvDisc"><path class="rvv-discc" clip-rule="evenodd"/></clipPath></defs><g clip-path="url(#rvvDisc)"></g></svg>';host.appendChild(el);L.el=el;L.svg=el.querySelector("g");L.svgRoot=el.querySelector("svg");L.discC=el.querySelector(".rvv-discc")}

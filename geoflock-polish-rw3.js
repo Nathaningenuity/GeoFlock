@@ -155,7 +155,7 @@ FIX.b80days={
   /* Hoboken's label hung at the globe's top edge over the map's switches and Amiens lay at the card's edge: framed on the
      Atlantic, Hoboken to Amiens (Colombo, on the far side, is left out of the framing). The stat's time moves into the
      stop's guess (revealed there) */
-  "Racing Phileas Fogg":S=>{AREA(S,/^Colombo$/);RE(S,"stat","In 1889–90 the reporter Nellie Bly beat Fogg for real: 72 days, 6 hours and 11 minutes","In 1889–90 the reporter Nellie Bly raced Fogg for real: guess below how long she took");VIEW(S,[-35,40,0.95])},
+  "Racing Phileas Fogg":S=>{AREA(S,/^Colombo$/);window.GF_TOUR_GUESSES===true&&RE(S,"stat","In 1889–90 the reporter Nellie Bly beat Fogg for real: 72 days, 6 hours and 11 minutes","In 1889–90 the reporter Nellie Bly raced Fogg for real: guess below how long she took");VIEW(S,[-35,40,0.95])},
   "Now explore":S=>VIEW(S,[48,33,1.05])
 };
 
@@ -183,7 +183,7 @@ FIX.bplagues={
   "From Caffa to Europe, 1346–1351":S=>VIEW(S,[22,44,1.7]),
   /* Ragusa's label ran under the map key: framed a little east. The stat's 30 days move into the stop's guess (revealed
      there) */
-  "Forty days: the first quarantines":S=>{RE(S,"stat","made ships from plague areas wait 30 days before landing","made ships from plague areas wait before landing: guess below for how long");VIEW(S,[16.5,43.5,3.5])},
+  "Forty days: the first quarantines":S=>{window.GF_TOUR_GUESSES===true&&RE(S,"stat","made ships from plague areas wait 30 days before landing","made ships from plague areas wait before landing: guess below for how long");VIEW(S,[16.5,43.5,3.5])},
   /* Tenochtitlan and Veracruz, where the stop's story is, lay at the card's edge, and Seville at the globe's top edge by
      the search box: framed on the Caribbean and Mexico (Seville, where the route starts, is left out of the framing) */
   "Smallpox conquers Mexico":S=>{AREA(S,/^Seville$/);VIEW(S,[-78,20,1.6])},
@@ -192,7 +192,7 @@ FIX.bplagues={
      card shows Elmina) */
   "Fevers that guarded Africa":S=>{DROPPH(S,/^Cape Coast Castle/);VIEW(S,[-8,11,2.2])},
   /* the stat's death toll moves into the stop's guess (revealed there) */
-  "Panama: the mosquito wins, then loses":S=>RE(S,"stat","France’s attempt to dig a canal at Panama in the 1880s cost some 22,000 lives, most to yellow fever and malaria","France’s attempt to dig a canal at Panama in the 1880s ended in disaster: guess below how many lives it cost"),
+  "Panama: the mosquito wins, then loses":S=>window.GF_TOUR_GUESSES===true&&RE(S,"stat","France’s attempt to dig a canal at Panama in the 1880s cost some 22,000 lives, most to yellow fever and malaria","France’s attempt to dig a canal at Panama in the 1880s ended in disaster: guess below how many lives it cost"),
   /* Jessore and Haridwar, where cholera broke out, lay off the globe's right edge: the stop's buttons follow it west
      from Bengal; the Ganges photo goes (the stop opens on Bengal, where it hung on the zoom buttons) */
   "Cholera follows the pilgrims and the armies":S=>{DROPPH(S,/^The Ganges at Varanasi/);VIEW(S,[87.5,25,2.2])},
@@ -419,7 +419,7 @@ function TURNER(cfg){return{tours:cfg.tours,title:cfg.title,globe:!!cfg.mark,tur
    cfg: {tours, title, tip, min, max, step, start, fmt(v) → text, answer, close (how near counts as "close"), after → text} */
 /* (cfg.vals: the slider steps through these values instead of min..max; the answer is one of them, and "close" counts
    steps) */
-function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
+function GUESS0(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
  return{tours:cfg.tours,title:cfg.title,globe:false,tip:cfg.tip,
  card(L){return'<div class="rw3-gq"><input type="range" class="rw3-rng" min="'+(VS?0:cfg.min)+'" max="'+(VS?VS.length-1:cfg.max)+'" step="'+(VS?1:cfg.step)+'" value="'+cfg.start+'" aria-label="Your guess"><b class="rw3-gv"></b></div>'+
   '<div class="rw3-btns"><button type="button" class="rw3-btn rw3-chk">Check my guess</button><button type="button" class="rw3-btn rw3-again" hidden>Guess again</button></div>'},
@@ -432,6 +432,13 @@ function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.ans
   c.querySelector(".rw3-chk").hidden=!!L.done;c.querySelector(".rw3-again").hidden=!L.done;
   if(L.done){r.value=AI;const off=Math.abs(L.v-AI);say(L,(off<=cfg.close?"Close! ":"")+"You said "+cfg.fmt(val(L.v))+"; it was "+cfg.fmt(cfg.answer),cfg.after)}
   else{r.value=L.v;say(L,"","Drag to your guess, then check it.")}}}}
+/* Guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (the switch is in geoflock-tourplay.js): the box
+   then gives the question and its answer as plain text, with no slider to drag first. */
+function GUESS(cfg){const G=GUESS0(cfg),on=()=>window.GF_TOUR_GUESSES===true,
+ q=String(cfg.tip||"").replace(/^Guess first:\s*/,"").replace(/,? do you think/,""),Q=q.charAt(0).toUpperCase()+q.slice(1);
+ const D=Object.assign({},G,{card(L){return on()?G.card(L):""},wire(L){if(on())return G.wire.call(this,L);say(L,esc(Q),cfg.after)},render(L){if(on())return G.render.call(this,L)}});
+ delete D.tip;Object.defineProperty(D,"tip",{enumerable:true,get:()=>on()?cfg.tip:""});return D}
+
 /* ---------------- which side? one item at a time, tap a box ----------------
    cfg: {tours, title, tip, bins:[names], items:[[text, bin index, why]], after(nRight, N) → text, and optionally
    turn:[[lon,lat,zoom] per box] and where:[text per box]: each answer turns the globe to its box's place; with

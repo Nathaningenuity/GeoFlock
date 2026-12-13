@@ -102,7 +102,7 @@ FIX.mythology={
      itself a speck; an "Indonesia" label sat far off on the globe's edge. Framed close on the island and the ruler;
      Banda Aceh's photo (the card's own), which still lay on the ruler, goes: the ruler's end marks the city.
      "Most counts give seven deaths" goes from the text: the stop's game asks for a guess first, then gives it */
-  "The word that saved an island":S=>{DROP(S,/^Indonesia$/);DROPPH(S,/^Banda Aceh/);RE(S,"body","Most counts give seven deaths on Simeulue; along","Along");VIEW(S,[95.9,4.1,10])},
+  "The word that saved an island":S=>{DROP(S,/^Indonesia$/);DROPPH(S,/^Banda Aceh/);window.GF_TOUR_GUESSES===true&&RE(S,"body","Most counts give seven deaths on Simeulue; along","Along");VIEW(S,[95.9,4.1,10])},
   /* China, India and Nepal labels on long leaders crossed the map, India's at the bottom of the screen */
   "Mount Kailash":S=>DROP(S,/^(China|India|Nepal)$/),
   /* the 36 km loch was a sliver: framed closer on the Great Glen; the United Kingdom label on a long leader went */
@@ -297,7 +297,7 @@ function TURNER(cfg){return{tours:cfg.tours,title:cfg.title,globe:!!cfg.mark,tur
    cfg: {tours, title, tip, min, max, step, start, fmt(v) → text, answer, close (how near counts as "close"), after → text} */
 /* (cfg.vals: the slider steps through these values instead of min..max; the answer is one of them, and "close" counts
    steps) */
-function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
+function GUESS0(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
  return{tours:cfg.tours,title:cfg.title,globe:false,tip:cfg.tip,
  card(L){return'<div class="rvx-gq"><input type="range" class="rvx-rng" min="'+(VS?0:cfg.min)+'" max="'+(VS?VS.length-1:cfg.max)+'" step="'+(VS?1:cfg.step)+'" value="'+cfg.start+'" aria-label="Your guess"><b class="rvx-gv"></b></div>'+
   '<div class="rvx-btns"><button type="button" class="rvx-btn rvx-chk">Check my guess</button><button type="button" class="rvx-btn rvx-again" hidden>Guess again</button></div>'},
@@ -310,6 +310,13 @@ function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.ans
   c.querySelector(".rvx-chk").hidden=!!L.done;c.querySelector(".rvx-again").hidden=!L.done;
   if(L.done){r.value=AI;const off=Math.abs(L.v-AI);say(L,(off<=cfg.close?"Close! ":"")+"You said "+cfg.fmt(val(L.v))+"; it was "+cfg.fmt(cfg.answer),cfg.after)}
   else{r.value=L.v;say(L,"","Drag to your guess, then check it.")}}}}
+/* Guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (the switch is in geoflock-tourplay.js): the box
+   then gives the question and its answer as plain text, with no slider to drag first. */
+function GUESS(cfg){const G=GUESS0(cfg),on=()=>window.GF_TOUR_GUESSES===true,
+ q=String(cfg.tip||"").replace(/^Guess first:\s*/,"").replace(/,? do you think/,""),Q=q.charAt(0).toUpperCase()+q.slice(1);
+ const D=Object.assign({},G,{card(L){return on()?G.card(L):""},wire(L){if(on())return G.wire.call(this,L);say(L,esc(Q),cfg.after)},render(L){if(on())return G.render.call(this,L)}});
+ delete D.tip;Object.defineProperty(D,"tip",{enumerable:true,get:()=>on()?cfg.tip:""});return D}
+
 /* ---------------- which side? one item at a time, tap a box ----------------
    cfg: {tours, title, tip, bins:[names], items:[[text, bin index, why]], after(nRight, N) → text, and optionally
    turn:[[lon,lat,zoom] per box] and where:[text per box]: each answer turns the globe to its box's place; with

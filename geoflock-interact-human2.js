@@ -103,11 +103,14 @@ function draw(){if(!L)return;const G=g();if(!G||!G.canvas)return;const hr=L.host
  let k="";try{const p=G.projection();k=p.rotate().map(v=>v.toFixed(3)).join(",")+"|"+p.scale().toFixed(2)+"|"+p.translate().map(v=>v.toFixed(1)).join(",")+"|"+hr.width+"x"+hr.height+"|"+L.ox+","+L.oy+"|"+(G._flat?1:0)}catch(e){k=String(Date.now())}
  if(k===L.key&&!L.dirty)return;L.key=k;L.dirty=false;try{L.m.draw(L)}catch(e){console.error("interact-human2 draw",e)}try{L.c&&L.c.isConnected&&L.m.card&&L.m.card(L)}catch(e){}}
 function loop(){if(!L)return;raf=requestAnimationFrame(t=>{try{const dt=lastT?Math.min(.1,(t-lastT)/1000):0;lastT=t;if(L.m.tick&&L.m.tick(L,dt))L.dirty=true;draw()}catch(e){console.error("interact-human2",e)}loop()})}
+/* guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (geoflock-tourplay.js): a stop whose control
+   opens with a guess then gets noGuess(L,c), which skips straight to what the guess revealed, and its instrNo line */
+const noG=()=>window.GF_TOUR_GUESSES!==true;
 function ensureCard(){try{if(!L||typeof ps==="undefined"||!ps||!ps.card)return;if(ps.card.querySelector(".gh2-ctl"))return;const at=ps.card.querySelector(".ps-stat");if(!at)return;
- const c=document.createElement("div");c.className="gh2-ctl gh2-c-"+L.m.id;c.innerHTML='<div class="gh2-do">'+L.m.instr+'</div>'+L.m.html();at.after(c);
+ const c=document.createElement("div");c.className="gh2-ctl gh2-c-"+L.m.id;c.innerHTML='<div class="gh2-do">'+(noG()&&L.m.instrNo||L.m.instr)+'</div>'+L.m.html();at.after(c);
  ["pointerdown","mousedown","touchstart","wheel"].forEach(t=>c.addEventListener(t,e=>e.stopPropagation(),{passive:true}));
  c.addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight")e.stopPropagation()});/* arrow keys move the slider, not the tour */
- L.c=c;try{L.m.wire(L,c)}catch(e){console.error("interact-human2 wire",e)}L.dirty=true}catch(e){console.error("interact-human2 card",e)}}
+ L.c=c;try{L.m.wire(L,c)}catch(e){console.error("interact-human2 wire",e)}try{if(noG()&&L.m.noGuess)L.m.noGuess(L,c)}catch(e){console.error("interact-human2 noGuess",e)}L.dirty=true}catch(e){console.error("interact-human2 card",e)}}
 const q$=sel=>L&&L.c?L.c.querySelector(sel):null;
 function setTxt(sel,t){const n=q$(sel);if(n&&n.textContent!==t)n.textContent=t}
 function setHTML(sel,h){const n=q$(sel);if(n&&n._h!==h){n.innerHTML=h;n._h=h}}
@@ -239,6 +242,8 @@ const CR_REG=[{n:"Europe",ll:[18,50],a:66,b:26},{n:"The Americas",ll:[-44,-6],a:
 const CR_TOT=[600,2180],CR_A=[-3.7,40.4],CR_B=[-2.6,13.6];
 const christ={id:"christ",tour:"langrel",title:"Christianity moved south",
  instr:"✝ Drag the cross from Madrid to where you think the middle of the Christian world was in 2010.",
+ instrNo:"✝ Play 1910 to 2010 and watch the middle of the Christian world move south from Madrid.",
+ noGuess(L,c){const s=L.st;if(s.ph==="guess"){s.ph="shown";s.moved=false;s.u=0;s.play=true;lastT=0;playBtn(true)}c.querySelector(".gh2-check").hidden=true;c.querySelector(".gh2-reveal").hidden=false},
  init(L){const s=L.st;s.g=CR_A.slice();s.ph="guess";s.u=0;s.play=false;s.moved=false;
   s.bub=CR_REG.map(r=>({c:el("circle",{class:"gh2-rbub"},L.svg),lab:pill("gh2-chip")}));
   s.lineH=el("path",{class:"gh2-arc-halo"},L.svg);s.line=el("path",{class:"gh2-arc gh2-cr"},L.svg);s.miss=el("path",{class:"gh2-miss"},L.svg);
@@ -301,6 +306,8 @@ const AR=[
 const AR_Y0=622,AR_Y1=762;
 const conq={id:"conq",tour:"hmedieval",title:"The Arab conquests and Baghdad",
  instr:"⚔ First a guess: how long after Muhammad died (632) did Arab armies reach Spain?",
+ instrNo:"⚔ Slide (or Play) from 622 to 762 and watch the Arab conquests spread from Medina.",
+ noGuess(L,c){const s=L.st;if(s.guess==null){s.guess=-1;s.Y=AR_Y0;s.play=true;lastT=0;playBtn(true)}c.querySelector(".gh2-arg").style.display="none";c.querySelector(".gh2-reveal").hidden=false},
  init(L){const s=L.st;s.Y=AR_Y0;s.play=false;s.guess=null;s.last=-1;
   s.rays=AR.map(e=>e.ll&&!e.stop?el("path",{class:"gh2-ray"},L.svg):null);
   s.pts=AR.map(e=>{if(!e.ll)return null;const gg=el("g",{class:e.stop?"gh2-x":"gh2-pt"},L.svg);if(e.stop){el("circle",{r:10},gg);el("path",{d:"M-5 -5 L5 5 M5 -5 L-5 5"},gg)}else{el("circle",{class:"gh2-glow",r:12},gg);el("circle",{r:5.5},gg)}return gg});
@@ -322,7 +329,7 @@ const conq={id:"conq",tour:"hmedieval",title:"The Arab conquests and Baghdad",
  card(L){const s=L.st,y=Math.floor(s.Y+1e-6);range(".gh2-u",(s.Y-AR_Y0)/(AR_Y1-AR_Y0));setTxt(".gh2-val",String(y));
   if(s.guess==null){setHTML(".gh2-astat","");setTxt(".gh2-ev b","");setTxt(".gh2-ev span","");return}
   let n=0,far=0,farN="";AR.forEach(e=>{if(e.ll&&!e.stop&&e.y<=y&&e.y>=632&&e.n!=="Baghdad"){n++;const d=dist(AR_HOME,e.ll);if(d>far){far=d;farN=e.n}}});
-  const g0=s.guess===80?'<b class="gh2-ok">✓ Right: 79 years</b> (632 to 711). ':'<b class="gh2-no">✗ It was 79 years</b> (632 to 711). ';
+  const g0=s.guess<0?'<b>79 years</b> from Muhammad’s death to Spain (632 to 711). ':s.guess===80?'<b class="gh2-ok">✓ Right: 79 years</b> (632 to 711). ':'<b class="gh2-no">✗ It was 79 years</b> (632 to 711). ';
   setHTML(".gh2-astat",g0+(n?'<br><b>'+n+'</b> places taken'+(far?' · farthest: <b>'+esc(farN)+'</b>, '+kmTxt(far)+' from Medina':''):""));
   let k=0;AR.forEach((e,i)=>{if(e.y<=y&&e.t)k=i});if(k!==s.last){s.last=k;const E=AR[k];setTxt(".gh2-ev b",E.y+" · "+E.n);setTxt(".gh2-ev span",E.t);flash(".gh2-ev")}}};
 MODS.push(conq);

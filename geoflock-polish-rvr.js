@@ -289,7 +289,7 @@ function TURNER(cfg){return{tours:cfg.tours,title:cfg.title,globe:!!cfg.mark,tur
 
 /* ---------------- guess first, then see: drag the slider to your guess, then check it ----------------
    cfg: {tours, title, tip, min, max, step, start, fmt(v) → text, answer, close (how near counts as "close"), after → text} */
-function GUESS(cfg){return{tours:cfg.tours,title:cfg.title,globe:false,tip:cfg.tip,
+function GUESS0(cfg){return{tours:cfg.tours,title:cfg.title,globe:false,tip:cfg.tip,
  card(L){return'<div class="rvr-gq"><input type="range" class="rvr-rng" min="'+cfg.min+'" max="'+cfg.max+'" step="'+cfg.step+'" value="'+cfg.start+'" aria-label="Your guess"><b class="rvr-gv"></b></div>'+
   '<div class="rvr-btns"><button type="button" class="rvr-btn rvr-chk">Check my guess</button><button type="button" class="rvr-btn rvr-again" hidden>Guess again</button></div>'},
  wire(L){const c=L.card,r=c.querySelector(".rvr-rng");L.v=+cfg.start;L.done=false;
@@ -301,6 +301,12 @@ function GUESS(cfg){return{tours:cfg.tours,title:cfg.title,globe:false,tip:cfg.t
   c.querySelector(".rvr-chk").hidden=!!L.done;c.querySelector(".rvr-again").hidden=!L.done;
   if(L.done){r.value=cfg.answer;const off=Math.abs(L.v-cfg.answer);say(L,(off<=cfg.close?"Close! ":"")+"You said "+cfg.fmt(L.v)+"; it was "+cfg.fmt(cfg.answer),cfg.after)}
   else{r.value=L.v;say(L,"","Drag to your guess, then check it.")}}}}
+/* Guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (the switch is in geoflock-tourplay.js): the box
+   then gives the question and its answer as plain text, with no slider to drag first. */
+function GUESS(cfg){const G=GUESS0(cfg),on=()=>window.GF_TOUR_GUESSES===true,
+ q=String(cfg.tip||"").replace(/^Guess first:\s*/,"").replace(/,? do you think/,""),Q=q.charAt(0).toUpperCase()+q.slice(1);
+ const D=Object.assign({},G,{card(L){return on()?G.card(L):""},wire(L){if(on())return G.wire.call(this,L);say(L,esc(Q),cfg.after)},render(L){if(on())return G.render.call(this,L)}});
+ delete D.tip;Object.defineProperty(D,"tip",{enumerable:true,get:()=>on()?cfg.tip:""});return D}
 
 /* ---------------- which side? one item at a time, tap a box ----------------
    cfg: {tours, title, tip, bins:[names], items:[[text, bin index, why]], after(nRight, N) → text, and optionally

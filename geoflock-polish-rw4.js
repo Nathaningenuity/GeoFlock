@@ -173,7 +173,7 @@ FIX.energy={
   "Itaipu, a dam for two":S=>{NOSHADE(S);VIEW(S,[-53.6,-25.3,4])},
   /* the labels were pushed off shaded Iceland: the shading goes. The stat's share moves into the stop's guess (revealed
      there) */
-  "Iceland: heat from below":S=>{NOSHADE(S);RE(S,"stat","Nine in ten homes in Iceland are heated with hot water from underground","Iceland heats its homes with hot water from underground: guess below how many of them")},
+  "Iceland: heat from below":S=>{NOSHADE(S);window.GF_TOUR_GUESSES===true&&RE(S,"stat","Nine in ten homes in Iceland are heated with hot water from underground","Iceland heats its homes with hot water from underground: guess below how many of them")},
   /* Vindeby lay off the globe's edge under the zoom buttons and the offshore wind farm photo was pushed far inland onto
      England; five countries were shaded, keeping the labels off the coasts: framed a little east, the photo and the
      shading go */
@@ -208,7 +208,7 @@ FIX.currencies={
   /* the Berlin photo hung at the globe's top edge over the map's switches and the Harare photo off its bottom edge (the
      card tells of Zimbabwe): framed on Germany, the Harare photo goes. The stat's figure moves into the stop's guess
      (revealed there) */
-  "Germany, 1923":S=>{DROPPH(S,/^Harare/);RE(S,"stat","In November 1923 one US dollar cost 4.2 trillion German marks","In 1923 German money became almost worthless: guess below what one US dollar cost by November");VIEW(S,[11,51,3])},
+  "Germany, 1923":S=>{DROPPH(S,/^Harare/);window.GF_TOUR_GUESSES===true&&RE(S,"stat","In November 1923 one US dollar cost 4.2 trillion German marks","In 1923 German money became almost worthless: guess below what one US dollar cost by November");VIEW(S,[11,51,3])},
   /* an "Iraq" label on a long leader (the map names it) */
   "Money with no country behind it":S=>DROP(S,/^Iraq$/),
   /* Tokyo, Hong Kong, Singapore and Sydney were round the back of the globe and the New York photo under the card: the
@@ -233,7 +233,7 @@ FIX.conflicts={
   "Kashmir":S=>DROP(S,/^(India|Pakistan|China)$/),
   /* "El Salvador" and "Honduras" labels on leaders (the map names them). The stat's 100 hours move into the stop's
      guess (revealed there) */
-  "The Football War":S=>{DROP(S,/^(El Salvador|Honduras)$/);RE(S,"stat","fought a 100-hour war that broke out after World Cup qualifying matches","fought a war that broke out after World Cup qualifying matches: guess below how long it lasted")},
+  "The Football War":S=>{DROP(S,/^(El Salvador|Honduras)$/);window.GF_TOUR_GUESSES===true&&RE(S,"stat","fought a 100-hour war that broke out after World Cup qualifying matches","fought a war that broke out after World Cup qualifying matches: guess below how long it lasted")},
   /* "Argentina" and "Chile" labels hung off the globe (the map names them) */
   "The Pope stopped a war":S=>DROP(S,/^(Argentina|Chile)$/),
   /* "Eritrea" and "Ethiopia" labels on leaders (the map names them) */
@@ -377,7 +377,7 @@ function TURNER(cfg){return{tours:cfg.tours,title:cfg.title,globe:!!cfg.mark,tur
    cfg: {tours, title, tip, min, max, step, start, fmt(v) → text, answer, close (how near counts as "close"), after → text} */
 /* (cfg.vals: the slider steps through these values instead of min..max; the answer is one of them, and "close" counts
    steps) */
-function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
+function GUESS0(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.answer):cfg.answer;
  return{tours:cfg.tours,title:cfg.title,globe:false,tip:cfg.tip,
  card(L){return'<div class="rw4-gq"><input type="range" class="rw4-rng" min="'+(VS?0:cfg.min)+'" max="'+(VS?VS.length-1:cfg.max)+'" step="'+(VS?1:cfg.step)+'" value="'+cfg.start+'" aria-label="Your guess"><b class="rw4-gv"></b></div>'+
   '<div class="rw4-btns"><button type="button" class="rw4-btn rw4-chk">Check my guess</button><button type="button" class="rw4-btn rw4-again" hidden>Guess again</button></div>'},
@@ -390,6 +390,13 @@ function GUESS(cfg){const VS=cfg.vals,val=i=>VS?VS[i]:i,AI=VS?VS.indexOf(cfg.ans
   c.querySelector(".rw4-chk").hidden=!!L.done;c.querySelector(".rw4-again").hidden=!L.done;
   if(L.done){r.value=AI;const off=Math.abs(L.v-AI);say(L,(off<=cfg.close?"Close! ":"")+"You said "+cfg.fmt(val(L.v))+"; it was "+cfg.fmt(cfg.answer),cfg.after)}
   else{r.value=L.v;say(L,"","Drag to your guess, then check it.")}}}}
+/* Guesses in tour stops are off unless window.GF_TOUR_GUESSES is true (the switch is in geoflock-tourplay.js): the box
+   then gives the question and its answer as plain text, with no slider to drag first. */
+function GUESS(cfg){const G=GUESS0(cfg),on=()=>window.GF_TOUR_GUESSES===true,
+ q=String(cfg.tip||"").replace(/^Guess first:\s*/,"").replace(/,? do you think/,""),Q=q.charAt(0).toUpperCase()+q.slice(1);
+ const D=Object.assign({},G,{card(L){return on()?G.card(L):""},wire(L){if(on())return G.wire.call(this,L);say(L,esc(Q),cfg.after)},render(L){if(on())return G.render.call(this,L)}});
+ delete D.tip;Object.defineProperty(D,"tip",{enumerable:true,get:()=>on()?cfg.tip:""});return D}
+
 /* ---------------- which side? one item at a time, tap a box ----------------
    cfg: {tours, title, tip, bins:[names], items:[[text, bin index, why]], after(nRight, N) → text, and optionally
    turn:[[lon,lat,zoom] per box] and where:[text per box]: each answer turns the globe to its box's place; with
