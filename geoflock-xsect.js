@@ -498,7 +498,7 @@ function chartSVG(){const Ps=lines.filter(L=>L.P&&L.P.length);if(!Ps.length)retu
  const W=900,H=rv&&lines.length===1?214:190,ml=50,mr=10,mt=12,mb=lines.length===1?46:22;
  const comp=lines.length>1,xKey=p=>comp?p.fromSea:p.km;if(comp)Ps.forEach(L=>{const T=L.P[L.P.length-1].km;L.P.forEach(p=>p.fromSea=T-p.km)});
  let e0=Infinity,e1=-Infinity,kmax=0,dmax=-Infinity;Ps.forEach(L=>L.P.forEach(p=>{e0=Math.min(e0,p.e);e1=Math.max(e1,p.e);kmax=Math.max(kmax,xKey(p))}));dmax=e1;
- if(rv&&yv.span!=="all"){e0=yv.base;e1=yv.base+yv.span}else{e0=Math.min(0,e0);e1=Math.max(e1,e0+200);const pad=(e1-e0)*.08;e1+=pad;if(e0<0)e0-=pad*.5}
+ if(rv&&yv.span!=="all"){e0=yv.base;e1=yv.base+yv.span}else{/* auto: when the whole line sits well above sea level, the scale starts a little below its lowest point instead of at 0 */const lo0=e0,hi0=e1;if(lo0>0&&lo0>(hi0-lo0)*.5){const st=niceStep(Math.max(hi0-lo0,60)/4),pad=Math.max(15,(hi0-lo0)*.12);e0=Math.max(0,Math.floor((lo0-pad)/st)*st)}else e0=Math.min(0,e0);e1=Math.max(e1,e0+200);const pad=(e1-e0)*.08;e1+=pad;if(e0<0)e0-=pad*.5}
  {let dmin=Infinity;Ps.forEach(L=>L.P.forEach(p=>{dmin=Math.min(dmin,p.e)}));chartSVG.dmin=dmin}
  if(!rv&&!comp){if(yl.lo!=null)e0=yl.lo;if(yl.hi!=null)e1=yl.hi;if(e1<e0+50)e1=e0+50}
  chartSVG.dmax=dmax;
