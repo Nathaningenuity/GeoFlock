@@ -82,7 +82,7 @@ function build(u8,z,tx,ty){const T=readTile(u8),L=T.layers,D={lakes:[],ocean:[],
       an odd number of others is a hole; each ring is then turned so outlines and holes wind opposite ways (filled "nonzero") */
    const depth=lls.map((r,i)=>lls.reduce((n,o,j)=>n+(j!==i&&o.length>8&&inRings([o],[r[0],r[1]])?1:0),0));
    const polys=[];lls.forEach((r,i)=>{const hole=depth[i]%2===1,ar=areaLL(r);if(hole?ar<0:ar>0)revLL(r);if(!hole||!polys.length)polys.push([r]);else polys[polys.length-1].push(r)});
-   if(!polys.length)return;const all=polys.flat();if(cls==="ocean")D.ocean.push({rings:all});else{const K={id:f.tags.id,cls,int:f.tags.intermittent,polys,rings:all,bb:bboxOf(all)};if(cls==="river"||!(K.int&&dryKm(K)<Math.min(20,whole(K)?1e9:.5*40075*Math.cos((K.bb[1]+K.bb[3])/2*Math.PI/180)/n2)))D.lakes.push(K)}})}
+   if(!polys.length)return;const all=polys.flat();if(cls==="ocean")D.ocean.push({rings:all,polys});else{const K={id:f.tags.id,cls,int:f.tags.intermittent,polys,rings:all,bb:bboxOf(all)};if(cls==="river"||!(K.int&&dryKm(K)<Math.min(20,whole(K)?1e9:.5*40075*Math.cos((K.bb[1]+K.bb[3])/2*Math.PI/180)/n2)))D.lakes.push(K)}})}
  if(L.waterway){const E=L.waterway.ext;T.feats(L.waterway).forEach(f=>{if(f.type!==2||!f.geom)return;const ls=[];parts(f.geom).forEach(l=>clipLine(l,E).forEach(c=>{if(c.length>1)ls.push(toLL(c,z,tx,ty,E,false))}));if(ls.length){const t=f.tags,R={name:nmL(t),cls:t.class,ls,bb:bboxOf(ls),keys:[...new Set([t["name:en"],t.name_en,t.name_int,t.name].filter(Boolean).map(rkey))],lowz:z<=8};if(R.lowz)R.keys.forEach(k=>MED.add(k));const ek=R.keys[0];if(ek){const e=EXT.get(ek),b=R.bb;EXT.set(ek,e?[Math.min(e[0],b[0]),Math.min(e[1],b[1]),Math.max(e[2],b[2]),Math.max(e[3],b[3])]:b.slice())}D.rivers.push(R)}})}
  if(L.boundary){const E=L.boundary.ext;T.feats(L.boundary).forEach(f=>{const t=f.tags;if(f.type!==2||!f.geom||!(t.admin_level>=2&&t.admin_level<=4)||t.maritime)return;const ls=[];parts(f.geom).forEach(l=>clipLine(l,E).forEach(c=>{if(c.length>1)ls.push(toLL(c,z,tx,ty,E,false))}));if(ls.length)D.borders.push({disp:!!t.disputed,lv:t.admin_level,ls})})}
  if(L.water_name){const E=L.water_name.ext;T.feats(L.water_name).forEach(f=>{if(f.type!==1||!f.geom)return;const p=parts(f.geom)[0];if(!p||!p[0])return;const ll=toLL([p[0]],z,tx,ty,E,false);D.names.push({n:nm(f.tags),cls:f.tags.class,ll:[ll[0],ll[1]]})})}
@@ -92,7 +92,23 @@ function build(u8,z,tx,ty){const T=readTile(u8),L=T.layers,D={lakes:[],ocean:[],
    NE.forEach(F=>{const g=F.geometry||F;if(!g||!g.coordinates)return;const P=g.type==="Polygon"?[g.coordinates]:g.type==="MultiPolygon"?g.coordinates:[];
     P.forEach(poly=>{for(let h=1;h<poly.length;h++){const r=poly[h],p=r[0];if(!p||p[0]<b[0]||p[0]>b[2]||p[1]<b[1]||p[1]>b[3])continue;
      /* only where the tile lake has water there (a hole the tile already has is left alone) */let mx=0,my=0;r.forEach(q=>{mx+=q[0];my+=q[1]});mx/=r.length;my/=r.length;
-     if(!inRings(K.rings,[mx,my])||!inRings(K.rings,p))continue;const o=new Float64Array(r.length*3);r.forEach((q,i)=>{o[i*3]=q[0];o[i*3+1]=q[1];o[i*3+2]=0});K.rings.push(o)}})})})}catch(e){}
+     if(!inRings(K.rings,[mx,my])||!inRings(K.rings,p))continue;
+     /* and only where the tile has no island of its own there: a tile that already holds the island (Bugala and the Ssese Islands in
+        Lake Victoria at zoom 10) got the rough Natural Earth island cut over its sharp one, leaving a straight-edged hole of bare
+        map in the lake, outlined (and hovered) as a jagged rough shore. Most of the rough island's outline must lie in the tile's water */
+     let rb=[1e9,1e9,-1e9,-1e9];r.forEach(q=>{rb=[Math.min(rb[0],q[0]),Math.min(rb[1],q[1]),Math.max(rb[2],q[0]),Math.max(rb[3],q[1])]});
+     if(K.polys.some(P=>P.slice(1).some(hr=>{const hb=bboxOf([hr]);return hb[0]<=rb[2]&&hb[2]>=rb[0]&&hb[1]<=rb[3]&&hb[3]>=rb[1]})))continue;
+     let tot=0,wet=0;for(let i=0;i<r.length;i+=Math.max(1,r.length>>5)){const q=r[i];if(q[0]<b[0]||q[0]>b[2]||q[1]<b[1]||q[1]>b[3])continue;tot++;if(inRings(K.rings,q))wet++}if(tot&&wet<tot*.8)continue;
+     const o=new Float64Array(r.length*3);r.forEach((q,i)=>{o[i*3]=q[0];o[i*3+1]=q[1];o[i*3+2]=0});if(areaLL(o)<0)revLL(o);K.rings.push(o);
+     /* kept with the piece of the lake it lies in, so the hover's outline has it as a hole too */const P0=K.polys.find(P=>inRings([P[0]],p));if(P0)P0.push(o)}})})})}catch(e){}
+ /* water inside other water: the coarser tiles turn tiny water features out in a lake (fish cages, piers' basins) into squares a
+    tile pixel across, dozens of them off Bugala in Lake Victoria at zoom 10; drawn as lakes of their own, their shores made a
+    grid of pale squares on the lake. A piece whose outline lies wholly in another lake's water (not in an island of it) is left out */
+ if(D.lakes.length>1)try{const Q=D.lakes.filter(K=>K.cls!=="river");if(Q.length>1){const drop=new Set();
+   Q.forEach(K=>{const r=K.polys[0]&&K.polys[0][0];if(!r)return;const b=K.bb,n=r.length/3,st=Math.max(1,Math.floor(n/16));
+    for(const W of Q){if(W===K||drop.has(W)||W.bb[0]>b[0]||W.bb[1]>b[1]||W.bb[2]<b[2]||W.bb[3]<b[3]||(W.bb[2]-W.bb[0])*(W.bb[3]-W.bb[1])<=(b[2]-b[0])*(b[3]-b[1]))continue;
+     let all=true;for(let k=0;k<n;k+=st)if(!inRings(W.rings,[r[k*3],r[k*3+1]])){all=false;break}if(all){drop.add(K);break}}});
+   if(drop.size)D.lakes=D.lakes.filter(K=>!drop.has(K))}}catch(e){}
  /* lake names: a name point inside a lake names that lake (and its pieces in other tiles, by the lake's id) */
  D.names.forEach(N=>{if(!N.n||(N.cls&&!/^(lake|reservoir|lagoon|pond|basin)$/.test(N.cls)))return;for(const K of D.lakes){if(N.ll[0]<K.bb[0]||N.ll[0]>K.bb[2]||N.ll[1]<K.bb[1]||N.ll[1]>K.bb[3])continue;if(inRings(K.rings,N.ll)){if(K.id!=null)NAMES.set(K.id,N.n);K.n=N.n;break}}});
  return D}
@@ -248,7 +264,7 @@ function isLakeSea(o){if(o._lk!==undefined)return o._lk;o._lk=false;try{const L=
   if(!pts.length)return false;let hit=0;const by=new Map();pts.forEach(p=>{const K=L.find(K=>d3.geoDistance(K.c,p)<=K.r+.01&&d3.geoContains(K,p));if(K){hit++;by.set(K,(by.get(K)||0)+1)}});
   /* which of the map's lakes it is (for its name on hover) */let bk=null,bn=0;by.forEach((n,K)=>{if(n>bn){bn=n;bk=K}});if(bk)o._lkn=bk.n;
   o._lk=hit>=Math.max(1,pts.length*.4)}catch(e){}return o._lk}
-function bigLakes(d){return d.ocean.filter(isLakeSea).map(o=>{if(!o._K){o._K={cls:"lake",rings:o.rings,bb:bboxOf(o.rings),int:0,_big:1,n:o._lkn};o._K._casp=undefined}return o._K})}
+function bigLakes(d){return d.ocean.filter(isLakeSea).map(o=>{if(!o._K){o._K={cls:"lake",rings:o.rings,polys:o.polys,bb:bboxOf(o.rings),int:0,_big:1,n:o._lkn};o._K._casp=undefined}return o._K})}
 let SEAL=null;function seaLakes(){if(SEAL)return SEAL;try{SEAL=globeOverlays().lakes.filter(L=>window.gfSeaLake&&gfSeaLake(L.n))}catch(e){SEAL=[]}return SEAL}
 function isSeaLake(K){if(K._sl!==undefined)return K._sl;const c=[(K.bb[0]+K.bb[2])/2,(K.bb[1]+K.bb[3])/2];K._sl=seaLakes().some(L=>{try{return d3.geoContains(L,c)}catch(e){return false}});return K._sl}
 /* the named sea lakes other than the Caspian (Maracaibo, Lagoa dos Patos...): on the Relief map they are drawn in the palette's
@@ -490,6 +506,20 @@ const LAGOONS=[["Venetian Lagoon",12.33,45.4,.25],["Lagoon of Marano and Grado",
    lies within about 3 km of the sea in its tile */
 function inLagoon(K){if(K._lg===undefined){const b=K.bb;K._lg=!!lagoonAt([(b[0]+b[2])/2,(b[1]+b[3])/2])}return K._lg}
 function lagoonAt(ll){let best=null,bd=1;for(const[n,x,y,r]of LAGOONS){const d=Math.hypot((ll[0]-x)*Math.cos(y*Math.PI/180),ll[1]-y)/r;if(d<bd){bd=d;best=n}}return best}
+/* a map tile's square in longitude/latitude (its edges are meridians and parallels) */
+function tileBox(t){const n=Math.pow(2,t.z),la=y=>{const m=Math.PI*(1-2*y/n);return Math.atan(Math.sinh(m))*180/Math.PI};return[t.x/n*360-180,la(t.y+1),(t.x+1)/n*360-180,la(t.y)]}
+/* a ring (lon, lat, flag triples) cut to a box: [[lon, lat]...] closed, or null when nothing of it is inside */
+function clipRing(r,b){let P=[];for(let i=0;i<r.length;i+=3)P.push([r[i],r[i+1]]);
+ if(P.every(q=>q[0]>=b[0]&&q[0]<=b[2]&&q[1]>=b[1]&&q[1]<=b[3])){P.push(P[0].slice());return P}
+ const cut=(P,inside,at)=>{const o=[];for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length],ia=inside(a),ic=inside(c);if(ia)o.push(a);if(ia!==ic)o.push(at(a,c))}return o};
+ const X=(a,c,x)=>[x,a[1]+(c[1]-a[1])*(x-a[0])/(c[0]-a[0])],Y=(a,c,y)=>[a[0]+(c[0]-a[0])*(y-a[1])/(c[1]-a[1]),y];
+ P=cut(P,q=>q[0]>=b[0],(a,c)=>X(a,c,b[0]));if(P.length>2)P=cut(P,q=>q[0]<=b[2],(a,c)=>X(a,c,b[2]));if(P.length>2)P=cut(P,q=>q[1]>=b[1],(a,c)=>Y(a,c,b[1]));if(P.length>2)P=cut(P,q=>q[1]<=b[3],(a,c)=>Y(a,c,b[3]));
+ if(P.length<3)return null;let A=0;for(let i=0,j=P.length-1;i<P.length;j=i++)A+=P[j][0]*P[i][1]-P[i][0]*P[j][1];if(Math.abs(A)<1e-12)return null;P.push(P[0].slice());return P}
+/* the shore of a ring inside a box (its tile-edge and seam steps left out), added to out as lines of [lon, lat] */
+function clipShore(r,b,out){const n=r.length/3,sf=seams(r);let cur=null;const end=()=>{if(cur&&cur.length>1)out.push(cur);cur=null};
+ for(let k=0;k<n;k++){if(sf[k]){end();continue}const i=k*3,j=((k+1)%n)*3;let x0=r[i],y0=r[i+1],x1=r[j],y1=r[j+1],t0=0,t1=1;const dx=x1-x0,dy=y1-y0;let ok=true;
+  for(const[p,q]of[[-dx,x0-b[0]],[dx,b[2]-x0],[-dy,y0-b[1]],[dy,b[3]-y0]]){if(p===0){if(q<0){ok=false;break}continue}const u=q/p;if(p<0){if(u>t1){ok=false;break}if(u>t0)t0=u}else{if(u<t0){ok=false;break}if(u<t1)t1=u}}
+  if(!ok){end();continue}const A=[x0+dx*t0,y0+dy*t0],B=[x0+dx*t1,y0+dy*t1];if(t0>0)end();if(!cur)cur=[A];cur.push(B);if(t1<1)end()}end()}
 function lakeAt(s,ll){for(const t of s.tiles){if(!t.d)continue;for(const K of t.d.lakes.concat(bigLakes(t.d).filter(K=>!isNamedSea(K)))){if(ll[0]<K.bb[0]||ll[0]>K.bb[2]||ll[1]<K.bb[1]||ll[1]>K.bb[3])continue;if(inRings(K.rings,ll))return K}}return null}
 /* lakes the tiles leave unnamed (Crater Lake…) are named from a list of about 7,000 named lakes and their positions
    (Wikidata, CC0): a named point inside the lake, or just off its shore, names it */
@@ -529,12 +559,18 @@ function waterHit(g,ll,cx,cy,ov,base){const s=on(g);if(!s)return null;const out=
    const same=Q=>Q===K||(K.id!=null&&Q.id===K.id)||(!!nm0&&Q.cls!=="river"&&!!seaJ(Q)===!!sj&&qName(Q)===nm0);
    /* filled from every tile on show (a part not yet loaded sharply is still covered), but outlined only from the sharpest tiles
       that hold this lake: a coarser parent tile would add its rough outline on top of the sharp one */
-   let zt=-1;s.tiles.forEach(t=>{if(t.d&&t.z>zt&&(t.d.lakes.some(same)||(K._big&&bigLakes(t.d).some(Q=>Q===K||(K.n&&Q.n===K.n)))))zt=t.z});
-   const T2=s.tiles.filter(t=>t.d&&t.z===zt);
-   s.tiles.forEach(t=>{if(!t.d)return;t.d.lakes.forEach(Q=>{if(same(Q))Q.polys.forEach(p=>co.push(d3poly(p).coordinates))});
-    if(K._big)bigLakes(t.d).forEach(Q=>{if(Q===K||(K.n&&Q.n===K.n))co.push(d3poly(Q.rings).coordinates)})});
-   const ed=[];const shore=rings=>rings.forEach(r=>{const n=r.length/3;let cur=null;for(let k=0;k<n;k++){const i=k*3,j=((k+1)%n)*3;if(r[i+2]&r[j+2]){if(cur&&cur.length>1)ed.push(cur);cur=null;continue}if(!cur)cur=[[r[i],r[i+1]]];cur.push([r[j],r[j+1]])}if(cur&&cur.length>1)ed.push(cur)});
-   T2.forEach(t=>{t.d.lakes.forEach(Q=>{if(same(Q))shore(Q.rings)});if(K._big)bigLakes(t.d).forEach(Q=>{if(Q===K||(K.n&&Q.n===K.n))shore(Q.rings)})});
+   /* the lake as the map draws it: each tile's pieces cut to that tile's own square, as the drawing clips them. Taken whole,
+      the pieces overlapped past their tiles' edges, and a tile drawn from a coarser parent while its own loads added the parent's
+      rough piece whole, so the highlight's outline ran in straight jagged lines across the water and the islands (Lake Victoria
+      off Entebbe) and did not follow the shore on show. The outline is the shore inside each square, tile seams left out */
+   const ck=(K.id!=null?"i"+K.id:"k")+"|"+(nm0||"")+"|"+!!sj+"|"+(K.id==null&&!nm0?K.bb.join():""),HC=s._hvc||(s._hvc=new Map());let G=HC.get(ck);
+   if(!G){const co2=[],ed2=[];s.tiles.forEach(t=>{if(!t.d)return;const bx=tileBox(t),Ps=[];t.d.lakes.forEach(Q=>{if(same(Q))Q.polys.forEach(P=>Ps.push(P))});
+     if(K._big)bigLakes(t.d).forEach(Q=>{if(Q===K||(K.n&&Q.n===K.n))(Q.polys||[Q.rings]).forEach(P=>Ps.push(P))});
+     Ps.forEach(P=>{const rs=[];for(let i=0;i<P.length;i++){const c=clipRing(P[i],bx);if(c)rs.push(c);else if(!i)return}if(!rs.length)return;
+      let pg={type:"Polygon",coordinates:rs};try{if(d3.geoArea(pg)>2*Math.PI)pg={type:"Polygon",coordinates:rs.map(r=>r.slice().reverse())}}catch(e){}co2.push(pg.coordinates);
+      P.forEach(r=>clipShore(r,bx,ed2))})});
+    G={co:co2,ed:ed2};HC.set(ck,G);if(HC.size>12)HC.delete(HC.keys().next().value)}
+   co.push(...G.co);const ed=G.ed;
    out.water=name;out.lake={type:"MultiPolygon",coordinates:co,n:out.water,dry:!!K.int,sea:sj/* (drawn as sea: the hover outlines it only) */,edge:{type:"MultiLineString",coordinates:ed}};/* (dry: often dry, drawn faint on the map, so faint when hovered too) */return out}}
  if(ov.rivers&&allMapsColorMode!=="satellite"){const pj=projector(g),rc=g.canvas.getBoundingClientRect(),mx=cx-rc.left,my=cy-rc.top;let best=6,hit=null;const pad=.5;
   s.tiles.forEach(t=>{if(!t.d)return;t.d.rivers.forEach(R=>{if(ll[0]<R.bb[0]-pad||ll[0]>R.bb[2]+pad||ll[1]<R.bb[1]-pad||ll[1]>R.bb[3]+pad)return;R.ls.forEach(l=>{let a=null;for(let i=0;i<l.length;i+=3){const b=pj(l[i],l[i+1]);if(a&&b){const vx=b[0]-a[0],vy=b[1]-a[1],L2=vx*vx+vy*vy||1;let u=((mx-a[0])*vx+(my-a[1])*vy)/L2;u=Math.max(0,Math.min(1,u));const d=Math.hypot(a[0]+u*vx-mx,a[1]+u*vy-my);if(d<best&&R.name&&!neSkip(s,R)&&(t=>t==="major"||t!=="stream"&&g.zoom/(window.gfRiverLate?gfRiverLate(g):1)>18*Math.pow(4/reach(R),.7)*1.25&&(t==="medium"||g.zoom/(window.gfRiverLate?gfRiverLate(g):1)>60))(R._t||(R._t=tier(R)))){best=d;hit=R}}a=b}})})});
