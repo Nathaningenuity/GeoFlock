@@ -403,7 +403,7 @@ function penStart(id){S.pen=id;S.dragging=false;pinArm(false);sync();
     /* a drawing that ends back where it began is a closed shape: it becomes a shape with handles, to stretch in any
        direction, turn or move (the Geometry set opens with it picked) */
     try{const a=toScreen(s.p[0]),b=toScreen(s.p[s.p.length-1]);let len=0,pv=null;s.p.forEach(ll=>{const q=toScreen(ll);if(q&&pv)len+=Math.hypot(q[0]-pv[0],q[1]-pv[1]);pv=q});
-     if(a&&b&&s.p.length>=8&&len>90&&Math.hypot(a[0]-b[0],a[1]-b[1])<Math.max(22,len*.08)){const o=k.ink[k.ink.length-1];o.p=o.p.concat([o.p[0].slice()]);o.g=polyFrom(o.p,1);o.f=1;o.fo=0;o.pen=1;save();
+     if(a&&b&&s.p.length>=8&&len>90&&Math.hypot(a[0]-b[0],a[1]-b[1])<Math.max(22,len*.08)){const o=k.ink[k.ink.length-1];o.p=o.p.concat([o.p[0].slice()]);o.g=polyFrom(o.p,1);o.f=1;o.fo=0;o.pen=1;GEO._fbQuiet=o;save();
       penStop();setTimeout(()=>{try{geoPanel();geoSelect(k.ink.length-1);toast("A closed shape: drag its white dots to stretch it, the top dot to turn it")}catch(e){}},0)}}catch(e){console.error(e)}}render()}})}
 function erase(e){const k=K();const before=k.ink.length;k.ink=k.ink.filter(s=>!s.p.some(ll=>{const q=toScreen(ll);return q&&Math.hypot(q[0]-e.clientX,q[1]-e.clientY)<12*(S.eraseW||1)}));if(k.ink.length!==before){save();render()}}
 function penStop(){S.pen=null;S.stroke=null;capture(false);sync()}
@@ -925,7 +925,7 @@ function rulerAx(A,B,shift){const k=GEO.lax==="lat"||GEO.lax==="lon"?GEO.lax:nul
  const qp=toScreen(B),qa=toScreen([B[0],A[1]]),qb=toScreen([A[0],B[1]]);if(qp&&qa&&qb)return Math.hypot(qa[0]-qp[0],qa[1]-qp[1])<=Math.hypot(qb[0]-qp[0],qb[1]-qp[1])?"lat":"lon";
  return Math.abs((((B[0]-A[0]+540)%360)-180)*Math.cos(A[1]*RAD))>=Math.abs(B[1]-A[1])?"lat":"lon"}
 function ringAt(A){const ring=d3.geoCircle().center(A).radius(GEO.km/KM/RAD).precision(1.5)().coordinates[0];const top=A[1]+GEO.km/KM/RAD<84?dest(A,0,GEO.km/KM):dest(A,180,GEO.km/KM);return{p:fix(ring),f:1,lab:kmTxt(GEO.km),at:top}}
-function keep(o){if(!o||!o.p||o.p.length<2)return;hist();const k=K();if(GEO.w&&GEO.w!==1&&o.w==null&&o.t!=="geoText")o.w=GEO.w;k.ink.push(Object.assign({t:o.t||"geo",c:GEO.col},o));if(k.ink.length>400)k.ink.shift();save();render();geoList();
+function keep(o){if(!o||!o.p||o.p.length<2)return;hist();const k=K();if(GEO.w&&GEO.w!==1&&o.w==null&&o.t!=="geoText")o.w=GEO.w;k.ink.push(Object.assign({t:o.t||"geo",c:GEO.col},o));GEO._fbQuiet=k.ink[k.ink.length-1];if(k.ink.length>400)k.ink.shift();save();render();geoList();
  /* a line drawn on the Elevation map shows its cross-section straight away */
  try{const g=o.g;if(elevMode()&&g&&(g.m==="line"||(g.m==="poly"&&!g.cl))&&window.gfCrossSection)gfCrossSection.line(o.p[0],o.p[o.p.length-1],"Your line",o.p)}catch(e){}}
 /* free shapes ("poly"): a closed pen drawing, or any shape once it is stretched or turned. Its outline is kept as
@@ -1122,7 +1122,7 @@ function moveG(g,A0,B0,dx,dy){const circ=g.m==="ring"||g.m==="text"||g.m==="poin
 /* a step on the screen, as a change of longitude and latitude near the shape */
 function screenStep(ll,px,py){const q=toScreen(ll);if(q){const L=toLL(q[0]+px,q[1]+py);if(L)return[((L[0]-ll[0]+540)%360)-180,L[1]-ll[1]]}return[px*.1,-py*.1]}
 let geoBusy=false;
-function geoDrag(hit,e){const L0=toLL(e.clientX,e.clientY);if(!L0)return;const ink=K().ink;
+function geoDrag(hit,e){const L0=toLL(e.clientX,e.clientY);if(!L0)return;GEO._fbQuiet=null;const ink=K().ink;
  if(e.shiftKey&&hit.h==="body"){geoSelect(hit.i,true);return}
  if(!selList().includes(hit.i))geoSelect(hit.i);else{GEO.sel=hit.i;render();geoList()}
  /* a locked shape stays where it is */
@@ -1435,7 +1435,8 @@ function fbBuild(bar){const L=selList(),ink=K().ink,s=ink[GEO.sel];if(!s)return;
   if(f==="del"){geoDeleteMany(selList());fbPop="";return}
   if(f==="info"){try{gfShapeInfo.open(K().ink[GEO.sel])}catch(e){}}});
  if(fbPop){const k=fbPop;fbPop="";showPop(k)}}
-function fbTick(){let bar=document.getElementById("gfkFbar");const L=selList();const on=!!document.getElementById("gfkGeo")&&L.length&&K().ink[GEO.sel]&&!geoBusy;
+function fbTick(){let bar=document.getElementById("gfkFbar");const L=selList();/* a shape just drawn stays selected (its handles show) but the bar waits until it is clicked */
+ const on=!!document.getElementById("gfkGeo")&&L.length&&K().ink[GEO.sel]&&!geoBusy&&!(L.length===1&&GEO._fbQuiet&&K().ink[GEO.sel]===GEO._fbQuiet);
  if(!on){if(bar)bar.hidden=true;fbKey="";if(!L.length)fbPop="";return}
  if(!bar){bar=document.createElement("div");bar.id="gfkFbar";bar.className="gfk-fbar";["pointerdown","mousedown","click","wheel","dblclick"].forEach(ev=>bar.addEventListener(ev,e=>e.stopPropagation()));document.body.appendChild(bar)}
  const ink=K().ink,key=L.join(",")+"|"+GEO.sel+"|"+L.map(i=>ink[i]&&[ink[i].lk,ink[i].c,ink[i].fc,ink[i].f].join("/")).join(";");if(key!==fbKey){fbKey=key;fbBuild(bar)}
